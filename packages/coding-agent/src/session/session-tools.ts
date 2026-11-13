@@ -94,6 +94,12 @@ export interface SessionToolsHost {
 	settings: Settings;
 	/** Session-local extension roots (explicit + mode + configured) for post-startup reloads. */
 	effectiveExtensionRoots(): EffectiveExtensionRoots;
+	/**
+	 * Extra skill roots an extension returned from `resources_discover`. Appended
+	 * to `skills.customDirectories` on every discovery pass, so a refresh keeps
+	 * them without mutating the user's settings.
+	 */
+	extensionSkillDirectories?(): readonly string[];
 	modelRegistry: ModelRegistry;
 	extensionRunner(): ExtensionRunner | undefined;
 	clientBridge(): ClientBridge | undefined;
@@ -738,8 +744,14 @@ export class SessionTools {
 	/** A fresh discovery of this session's skills, with the skills settings it ran under. */
 	async #discoverSkills(): Promise<{ discovered: LoadSkillsResult; skillsSettings: SkillsSettings }> {
 		const skillsSettings = cfgSkills.get(this.#host.settings);
+		const extensionDirectories = this.#host.extensionSkillDirectories?.() ?? [];
 		const discovered = await loadSkills({
 			...skillsSettings,
+			// Extension-contributed roots are merged per pass instead of written into
+			// the settings, so the stored config never gains a path the user did not author.
+			...(extensionDirectories.length > 0 && {
+				customDirectories: [...(skillsSettings.customDirectories ?? []), ...extensionDirectories],
+			}),
 			cwd: this.#host.sessionManager.getCwd(),
 			disabledExtensions: cfgDisabledExtensions.get(this.#host.settings),
 			extensionRoots: this.#host.effectiveExtensionRoots(),

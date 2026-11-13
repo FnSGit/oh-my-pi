@@ -694,8 +694,34 @@ The runtime handles the JSON-RPC transport and its own list/update refresh first
 
 ### `resources_discover`
 
-`resources_discover` exists in extension types and `ExtensionRunner`.
-Current runtime note: `ExtensionRunner.emitResourcesDiscover(...)` is implemented, but there are no `AgentSession` callsites invoking it in the current codebase.
+Answered once at startup — after the session's extension runner is live, before `createAgentSession` returns — so an extension can contribute skill roots (`skillPaths`). This is the pi contract for sharing skills without duplicating them per repository. `promptPaths` and `themePaths` are accepted but not consumed yet.
+
+Contributed roots are merged into `skills.customDirectories` for every later discovery (system prompt, `skill://`, `/skill:`, inherited subagent lists) without being written into the user's stored settings. Handlers run under the extension handler timeout; a session with a fixed skill list (a subagent) ignores roots it cannot reload.
+
+Sharing one `.agents/skills` tree from a domain directory with every project below it:
+
+```ts
+import { existsSync } from "node:fs";
+import * as path from "node:path";
+
+export default function (pi) {
+	pi.on("resources_discover", event => {
+		const skillPaths: string[] = [];
+		const home = path.resolve(process.env.HOME ?? "/");
+		let dir = path.resolve(event.cwd);
+		while (dir !== home) {
+			const candidate = path.join(dir, ".agents", "skills");
+			if (existsSync(candidate)) skillPaths.push(candidate);
+			const parent = path.dirname(dir);
+			if (parent === dir) break;
+			dir = parent;
+		}
+		return { skillPaths };
+	});
+}
+```
+
+The walk stops before `HOME`: `~/.agents/skills` is the user-scope tree the session already loads, so returning it would register those skills twice.
 
 ## Tool authoring details
 

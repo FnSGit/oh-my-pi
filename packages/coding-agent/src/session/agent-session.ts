@@ -1254,6 +1254,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#adoptedResetMarkers = new Map<string, number>();
 	// Extension system
 	#extensionRunner: ExtensionRunner | undefined = undefined;
+	/** Skill roots extensions contributed through `resources_discover`; empty until one answers. */
+	#extensionSkillDirectories: readonly string[] = [];
 	#getEvalPreludes: (() => readonly EvalPreludeDefinition[]) | undefined;
 	#reconcileBrowserMcpFilter: AgentSessionConfig["reconcileBrowserMcpFilter"];
 	#setMcpServerInstructionsSource: AgentSessionConfig["setMcpServerInstructionsSource"];
@@ -2635,6 +2637,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			sessionManager: this.sessionManager,
 			settings: this.settings,
 			effectiveExtensionRoots: () => this.effectiveExtensionRoots,
+			extensionSkillDirectories: () => this.#extensionSkillDirectories,
 			modelRegistry: this.#modelRegistry,
 			extensionRunner: () => this.#extensionRunner,
 			clientBridge: () => this.#clientBridge,
@@ -7564,6 +7567,26 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Rediscovers reloadable skills and refreshes prompt metadata. */
 	refreshSkills(): Promise<void> {
 		return this.#tools.refreshSkills();
+	}
+
+	/** Skill roots extensions contributed through `resources_discover`. */
+	get extensionSkillDirectories(): readonly string[] {
+		return this.#extensionSkillDirectories;
+	}
+
+	/**
+	 * Adopts the skill roots an extension answered `resources_discover` with and
+	 * rediscovers, so the contributed skills reach the prompt, `skill://`, `/skill:`
+	 * and subagent inheritance. A session whose skills are fixed (a subagent's
+	 * inherited list) keeps them: only a reloadable session adopts new roots.
+	 */
+	async adoptExtensionSkillDirectories(directories: readonly string[]): Promise<void> {
+		const unique = [...new Set(directories)];
+		if (unique.length === 0) return;
+		const held = new Set(this.#extensionSkillDirectories);
+		if (unique.length === held.size && unique.every(dir => held.has(dir))) return;
+		this.#extensionSkillDirectories = unique;
+		await this.refreshSkills();
 	}
 
 	/** Rediscovers skills without rebuilding the system prompt's skill list. */

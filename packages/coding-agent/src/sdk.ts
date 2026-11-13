@@ -5248,6 +5248,21 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		hasSession = true;
 		// The session now owns its cost gate; the interactive TUI starts compression after its first frame.
 		if (options.deferSkillDescriptionCompression !== true) skillDescriptions.startCompression();
+		// Extensions may contribute skill roots (`resources_discover`), the pi contract a
+		// domain-directory extension shares skills with every project under it. The runner
+		// only exists after skills were discovered, so adopt its answer before returning:
+		// the first turn must already see the contributed skills instead of a rebuild after
+		// it. A session with a fixed list (a subagent's) ignores roots it cannot reload.
+		if (options.skills === undefined) {
+			try {
+				const contributed = await logger.time("emitResourcesDiscover", () =>
+					extensionRunner.emitResourcesDiscover(cwd, "startup"),
+				);
+				await session.adoptExtensionSkillDirectories(contributed.skillPaths.map(entry => entry.path));
+			} catch (error) {
+				logger.warn("Extension resource discovery failed", { error: String(error) });
+			}
+		}
 		credentialNoticeSession = session;
 		// Hashline snapshots are session-scoped: /new and switchSession fire the
 		// change callbacks, so clear the tool-side store there — stale tags would
