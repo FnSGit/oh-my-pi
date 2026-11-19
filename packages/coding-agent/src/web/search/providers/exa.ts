@@ -117,6 +117,8 @@ export interface ExaSearchParams {
 	exclude_domains?: string[];
 	start_published_date?: string;
 	end_published_date?: string;
+	/** Deep retrieval asks for page text instead of the query-scoped summary. */
+	deep?: boolean;
 	signal?: AbortSignal;
 	timeoutMs?: number;
 	fetch?: FetchImpl;
@@ -240,11 +242,12 @@ export function buildExaRequestBody(params: ExaSearchParams): Record<string, unk
 	const body: Record<string, unknown> = {
 		query: params.query,
 		numResults: params.num_results ?? 10,
-		...(params.mode === "full"
-			? { type: "auto", contents: { summary: { query: params.query } } }
-			: { type: "lite", contents: { highlights: { maxCharacters: MAX_EXA_SNIPPET_CHARS } } }),
+		...(params.deep
+			? { type: "auto", contents: { text: { maxCharacters: 2_000 } } }
+			: params.mode === "full"
+				? { type: "auto", contents: { summary: { query: params.query } } }
+				: { type: "lite", contents: { highlights: { maxCharacters: MAX_EXA_SNIPPET_CHARS } } }),
 	};
-
 	if (params.include_domains?.length) {
 		body.includeDomains = params.include_domains;
 	}
@@ -466,6 +469,7 @@ export class ExaProvider extends SearchProvider {
 			...directiveParams(parsed),
 			num_results: params.numSearchResults ?? params.limit,
 			mode: cfgExaSearchMode.get(settings),
+			deep: params.depth === "deep",
 			signal: params.signal,
 			timeoutMs: params.timeoutMs,
 			authStorage: params.authStorage,

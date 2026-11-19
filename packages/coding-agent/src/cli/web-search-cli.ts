@@ -8,6 +8,7 @@ import { getProjectDir } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { Settings } from "../config/settings";
 import { runSearchQuery, type SearchQueryParams } from "../web/search/index";
+import type { SearchDepth } from "../web/search/types";
 import { initTheme } from "../ui/theme/service";
 import { printRows } from "../ui/print-rows";
 import "../ui/styles/tools";
@@ -19,11 +20,12 @@ export interface SearchCommandArgs {
 	model?: string;
 	recency?: "day" | "week" | "month" | "year";
 	limit?: number;
+	depth?: SearchDepth;
 	expanded: boolean;
 }
 
 const RECENCY_OPTIONS: SearchCommandArgs["recency"][] = ["day", "week", "month", "year"];
-
+const DEPTH_OPTIONS: SearchDepth[] = ["quick", "standard", "deep"];
 export async function runSearchCommand(cmd: SearchCommandArgs): Promise<void> {
 	if (!cmd.query) {
 		process.stderr.write(`${chalk.red("Error: Query is required")}\n`);
@@ -41,6 +43,12 @@ export async function runSearchCommand(cmd: SearchCommandArgs): Promise<void> {
 		process.exit(1);
 	}
 
+	if (cmd.depth && !DEPTH_OPTIONS.includes(cmd.depth)) {
+		process.stderr.write(`${chalk.red(`Error: Invalid depth "${cmd.depth}"`)}\n`);
+		process.stderr.write(`${chalk.dim(`Valid depth values: ${DEPTH_OPTIONS.join(", ")}`)}\n`);
+		process.exit(1);
+	}
+
 	await Settings.init({ cwd: getProjectDir() });
 
 	initTheme();
@@ -50,6 +58,7 @@ export async function runSearchCommand(cmd: SearchCommandArgs): Promise<void> {
 		model: cmd.model,
 		recency: cmd.recency,
 		limit: cmd.limit,
+		depth: cmd.depth,
 	};
 
 	const result = await runSearchQuery(params);
