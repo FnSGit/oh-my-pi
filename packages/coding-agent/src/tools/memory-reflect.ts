@@ -48,6 +48,7 @@ export class MemoryReflectTool implements AgentTool<typeof memoryReflectSchema> 
 				const extra = context?.trim();
 				const results = await state.recallResultsScoped(
 					extra ? `${query.trim()}\n\nAdditional context:\n${extra}` : query,
+					"tool",
 				);
 				if (results.length === 0) return NOTHING_FOUND;
 				return `Based on recalled memories:\n\n${await state.formatContextScoped(results)}`;
