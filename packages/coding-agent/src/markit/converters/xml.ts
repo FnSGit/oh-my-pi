@@ -6,11 +6,20 @@ export async function readXmlPart(zip: ZipPackage, path: string, rootName: strin
 	if (!bytes) return undefined;
 	try {
 		const root = Bun.XML.parse(bytes, { compact: false });
-		return root.name === rootName ? root : undefined;
+		return matchesName(root.name, rootName) ? root : undefined;
 	} catch (error) {
 		if (error instanceof SyntaxError) throw new SyntaxError(`${path}: ${error.message}`, { cause: error });
 		throw error;
 	}
+}
+
+/**
+ * OOXML producers may bind the same namespace to any prefix (`<x:workbook>`), so element
+ * lookups compare local names when the qualified names differ; exact matches still win first.
+ */
+function matchesName(name: string, query: string): boolean {
+	if (name === query) return true;
+	return name.slice(name.indexOf(":") + 1) === query.slice(query.indexOf(":") + 1);
 }
 
 function hasName(item: Bun.XML.Node["children"][number], name: string): item is Bun.XML.Node {

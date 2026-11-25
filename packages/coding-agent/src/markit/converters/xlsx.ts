@@ -55,7 +55,6 @@ export class XlsxConverter implements Converter {
 			const sheetPath = target.startsWith("/") ? target.slice(1) : `xl/${target}`;
 			const worksheet = await readXmlPart(zip, sheetPath, "worksheet");
 			const rows = childElements(firstChild(worksheet, "sheetData"), "row");
-
 			const tableRows: string[][] = [];
 			let maxCols = 0;
 			for (const row of rows) {
@@ -78,4 +77,11 @@ export class XlsxConverter implements Converter {
 		}
 		return { markdown: sections.join("\n\n") };
 	}
+}
+
+/** Parses a part and normalizes element names, so prefixed producers (`<x:workbook>`) read like `<workbook>`. */
+function parseDocument<T>(parser: XMLParser, xml: string): T {
+	const document = parser.parse(xml) as T;
+	stripElementPrefixes(document);
+	return document;
 }
