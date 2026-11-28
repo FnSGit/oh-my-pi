@@ -64,6 +64,10 @@ export const RELAY_BROWSER_IDS = [
 	"chromium",
 	"brave",
 	"helium",
+	"edge",
+	"edge-beta",
+	"edge-dev",
+	"edge-canary",
 ] as const;
 
 /** A browser `browser.relayBrowser` names. */

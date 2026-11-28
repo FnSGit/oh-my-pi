@@ -4,6 +4,7 @@
  * console output here is intentional user-facing output.
  */
 
+import { hasFsCode, isEacces } from "@oh-my-pi/pi-utils";
 import { Settings } from "../config/settings";
 import { installRelayInChrome, resolveChromeInstallTarget } from "../tools/browser/relay/chrome";
 import {
@@ -164,6 +165,13 @@ async function runInstall(args: BrowserRelayCommandArgs): Promise<void> {
 			console.error(
 				`Could not register the extension in ${targetLabel ?? browserName}: ${error instanceof Error ? error.message : String(error)}`,
 			);
+			// macOS 27 extends TCC protection to browser data directories: reading a
+			// profile's preferences needs Full Disk Access, which only the user can grant.
+			if (hasFsCode(error, "EPERM") || isEacces(error)) {
+				console.error(
+					"Grant Full Disk Access to this terminal (System Settings → Privacy & Security → Full Disk Access), then run this command again; or load the extension by hand in chrome://extensions / edge://extensions.",
+				);
+			}
 		}
 	}
 
@@ -192,7 +200,7 @@ async function runInstall(args: BrowserRelayCommandArgs): Promise<void> {
 			: `No ${browserName} profile has it loaded yet. ${browserName} reserves that for you, once:`,
 	);
 	console.log(
-		`  open chrome://extensions${developerMode ? "" : ", turn on Developer mode"}, click "Load unpacked" and pick ${dir}`,
+		`  open chrome://extensions or edge://extensions${developerMode ? "" : ", turn on Developer mode"}, click "Load unpacked" and pick ${dir}`,
 	);
 	console.log(
 		"From then on omp updates and reloads it by itself. Its toolbar badge shows 'on' while its native host serves the relay.",
