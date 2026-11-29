@@ -463,14 +463,13 @@ describe("ExtensionRunner", () => {
 		// before any handler runs, so we use `.toEqual` (deep) rather than
 		// `.toBe` (reference) for content-preservation assertions.
 
-		it("keeps original messages when handler returns { messages: [] } (regression: empty array is truthy in JS)", async () => {
+		it("passes an empty array through when handler returns { messages: [] }", async () => {
 			const input = [makeUserMsg("u1"), makeUserMsg("u2")];
 			const result = await runContextHandler(
 				`export default function(pi) { pi.on("context", async () => ({ messages: [] })); }`,
 				input,
 			);
-			expect(result).toEqual(input);
-			expect(result).toHaveLength(2);
+			expect(result).toEqual([]);
 		});
 
 		it("keeps original messages when handler returns { messages: undefined }", async () => {
@@ -523,8 +522,9 @@ describe("ExtensionRunner", () => {
 			expect(output.map((m: any) => m.content)).toEqual(["msg-first"]);
 		});
 
-		it("chains handlers — an empty array from the second preserves the first's override", async () => {
-			// An empty `messages: []` must not undo an earlier handler's override.
+		it("chains handlers — an empty array from the second replaces the first's override", async () => {
+			// `messages` is a replacement: a later empty array wins, so the caller
+			// sees the empty request rather than the earlier handler's content.
 			fs.writeFileSync(
 				path.join(extensionsDir, "ctx-1.ts"),
 				`export default function(pi) { pi.on("context", async () => ({ messages: [${JSON.stringify(makeUserMsg("first"))}] })); }`,
@@ -542,7 +542,7 @@ describe("ExtensionRunner", () => {
 				modelRegistry,
 			);
 			const output = await runner.emitContext([makeUserMsg("original")]);
-			expect(output.map(message => ("content" in message ? message.content : undefined))).toEqual(["msg-first"]);
+			expect(output).toEqual([]);
 		});
 	});
 

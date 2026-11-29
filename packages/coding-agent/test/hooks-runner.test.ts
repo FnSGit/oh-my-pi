@@ -1,10 +1,9 @@
 /**
  * Tests for HookRunner - context event override behavior.
- * Regression: empty `messages: []` from a hook must NOT wipe the LLM context.
- * `[]` is truthy in JS, so the old `if (handlerResult.messages)` check
- * mis-classified "handler returned an empty array" as "handler had no messages
- * field" and applied the empty array, causing the provider to 400 with
- * "messages is required".
+ * `messages` is a replacement: `undefined`/absent means "no override", while an
+ * empty array is an explicit "send nothing" and is passed through untouched so
+ * the provider reports the empty request instead of the runner silently
+ * reviving the content a handler meant to drop.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
@@ -54,11 +53,10 @@ describe("HookRunner context event override", () => {
 		return runner.emitContext(input);
 	};
 
-	it("keeps original messages when hook returns { messages: [] } (regression)", async () => {
+	it("passes an empty array through when hook returns { messages: [] }", async () => {
 		const input = [makeUserMsg("u1"), makeUserMsg("u2")];
 		const result = await runContextHandler({ messages: [] }, input);
-		expect(result).toBe(input);
-		expect(result).toHaveLength(2);
+		expect(result).toEqual([]);
 	});
 
 	it("keeps original messages when hook returns { messages: undefined }", async () => {
@@ -80,7 +78,7 @@ describe("HookRunner context event override", () => {
 		expect(result).toEqual(override);
 	});
 
-	it("keeps an earlier override when a later handler returns { messages: [] }", async () => {
+	it("lets a later handler's empty array replace an earlier override", async () => {
 		const override = [makeUserMsg("first")];
 		const handlers = new Map<string, Array<(...args: unknown[]) => Promise<unknown>>>();
 		handlers.set("context", [async () => ({ messages: override }), async () => ({ messages: [] })]);
@@ -95,7 +93,7 @@ describe("HookRunner context event override", () => {
 		};
 		const runner = new HookRunner([hook], tempDir.path(), sessionManager, modelRegistry);
 		const result = await runner.emitContext([makeUserMsg("original")]);
-		expect(result).toBe(override);
+		expect(result).toEqual([]);
 	});
 
 	it("logs error but keeps messages when hook throws", async () => {
