@@ -522,6 +522,28 @@ describe("ExtensionRunner", () => {
 			const output = await runner.emitContext([makeUserMsg("original")]);
 			expect(output.map((m: any) => m.content)).toEqual(["msg-first"]);
 		});
+
+		it("chains handlers — an empty array from the second preserves the first's override", async () => {
+			// An empty `messages: []` must not undo an earlier handler's override.
+			fs.writeFileSync(
+				path.join(extensionsDir, "ctx-1.ts"),
+				`export default function(pi) { pi.on("context", async () => ({ messages: [${JSON.stringify(makeUserMsg("first"))}] })); }`,
+			);
+			fs.writeFileSync(
+				path.join(extensionsDir, "ctx-2.ts"),
+				`export default function(pi) { pi.on("context", async () => ({ messages: [] })); }`,
+			);
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const output = await runner.emitContext([makeUserMsg("original")]);
+			expect(output.map(message => ("content" in message ? message.content : undefined))).toEqual(["msg-first"]);
+		});
 	});
 
 	describe("error handling", () => {

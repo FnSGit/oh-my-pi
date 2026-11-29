@@ -80,6 +80,24 @@ describe("HookRunner context event override", () => {
 		expect(result).toEqual(override);
 	});
 
+	it("keeps an earlier override when a later handler returns { messages: [] }", async () => {
+		const override = [makeUserMsg("first")];
+		const handlers = new Map<string, Array<(...args: unknown[]) => Promise<unknown>>>();
+		handlers.set("context", [async () => ({ messages: override }), async () => ({ messages: [] })]);
+		const hook: LoadedHook = {
+			path: "test-hook",
+			resolvedPath: "/test/test-hook.ts",
+			handlers,
+			messageRenderers: new Map(),
+			commands: new Map(),
+			setSendMessageHandler: () => {},
+			setAppendEntryHandler: () => {},
+		};
+		const runner = new HookRunner([hook], tempDir.path(), sessionManager, modelRegistry);
+		const result = await runner.emitContext([makeUserMsg("original")]);
+		expect(result).toBe(override);
+	});
+
 	it("logs error but keeps messages when hook throws", async () => {
 		const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
 		const input = [makeUserMsg("u1")];
