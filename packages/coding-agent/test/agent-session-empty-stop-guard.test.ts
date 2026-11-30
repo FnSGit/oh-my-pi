@@ -388,16 +388,15 @@ describe("AgentSession empty stop guard", () => {
 		const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
 		const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
 
-		const { session } = await createHarness([
-			recordCall("delta", "call-record-delta"),
+		const h = await createHarness([
+			recordCall,
 			emptyStop(),
 			emptyStop(),
 			emptyStop(),
 			emptyStop(), // 4 empty stops: 1 logged + 3 retries, then cap hit
 		]);
 
-		await session.prompt("record delta");
-		await session.waitForIdle();
+		await h.run("record delta");
 
 		// debug: fired once per empty stop occurrence (4 total here)
 		const emptyStopLogs = debugSpy.mock.calls.filter(([msg]) => msg === "Assistant returned empty stop");
