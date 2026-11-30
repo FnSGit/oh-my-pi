@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir, getProjectDir } from "@oh-my-pi/pi-utils";
 import { expandTilde } from "./tools/path-utils";
+import { resolveWorktreePrimaryRoot } from "./discovery/worktree-domain";
 
 export * from "./config/config-file";
 
@@ -158,16 +159,25 @@ export function findConfigFile(subpath: string, options: GetConfigDirsOptions = 
 /**
  * Find the nearest project config directory (`.omp/<subpath>`) by walking up from cwd.
  * Returns it as a single entry, or an empty array when no ancestor has one.
+ * A linked worktree falls back to the primary checkout's chain when its own
+ * tree has no match, keeping worktree-local config first.
  */
 export function findAllNearestProjectConfigDirs(subpath: string, cwd: string = getProjectDir()): ConfigDirEntry[] {
-	let currentDir = cwd;
-	while (true) {
-		const candidate = path.join(currentDir, CONFIG_DIR_NAME, subpath);
-		try {
-			if (fs.statSync(candidate).isDirectory()) return [{ path: candidate, level: "project" }];
-		} catch {}
-		const parentDir = path.dirname(currentDir);
-		if (parentDir === currentDir) return [];
-		currentDir = parentDir;
-	}
+	const findFrom = (startDir: string): ConfigDirEntry[] => {
+		let currentDir = startDir;
+		while (true) {
+			const candidate = path.join(currentDir, CONFIG_DIR_NAME, subpath);
+			try {
+				if (fs.statSync(candidate).isDirectory()) return [{ path: candidate, level: "project" }];
+			} catch {}
+			const parentDir = path.dirname(currentDir);
+			if (parentDir === currentDir) return [];
+			currentDir = parentDir;
+		}
+	};
+
+	const local = findFrom(cwd);
+	if (local.length > 0) return local;
+	const primaryRoot = resolveWorktreePrimaryRoot(path.resolve(cwd));
+	return primaryRoot ? findFrom(primaryRoot) : [];
 }

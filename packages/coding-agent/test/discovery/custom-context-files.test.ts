@@ -92,7 +92,7 @@ describe("contextFiles.extra", () => {
 		expect(byPath.get(path.join(primary, "AGENTS.local.md"))).toBe("# primary\n");
 	});
 
-	test("loads the primary checkout copy from a linked worktree without importing the primary AGENTS.md", async () => {
+	test("loads primary checkout context files from a linked worktree with worktree-local precedence", async () => {
 		const primary = tmp.join("primary");
 		const worktree = tmp.join(".wt", "feature");
 		await linkWorktree(primary, worktree);
@@ -105,8 +105,8 @@ describe("contextFiles.extra", () => {
 		const byPath = contents(await load(["AGENTS.local.md"], worktree));
 
 		expect(byPath.get(path.join(worktree, "AGENTS.md"))).toBe("# worktree shared\n");
+		expect(byPath.get(path.join(primary, "AGENTS.md"))).toBe("# primary shared\n");
 		expect(byPath.get(path.join(primary, "AGENTS.local.md"))).toBe("# primary personal\n");
-		expect(byPath.has(path.join(primary, "AGENTS.md"))).toBe(false);
 	});
 
 	test("loads a user-agent-dir extra file without shadowing user AGENTS.md", async () => {
