@@ -37,6 +37,7 @@ import { normalizeToolNames } from "../tools/builtin-names";
 
 import { realpathIfExists, resolveContainedPath } from "./contained-path";
 import { buildPluginDirRoot } from "./plugin-dir-roots";
+import { resolveWorktreePrimaryRoot } from "./worktree-domain";
 
 /**
  * Project config directory of each config source.
@@ -705,6 +706,28 @@ export async function loadFilesFromDir<T>(
 export function calculateDepth(cwd: string, targetDir: string, separator: string): number {
 	return cwd.split(separator).length - targetDir.split(separator).length;
 }
+
+/**
+ * Depth for project context files. A linked worktree's own tree stays more
+ * prominent than the primary checkout's chain: lower depth wins containment
+ * dedupe, so the primary chain is offset past every worktree-local depth.
+ */
+export function getProjectContextDepth(ctx: LoadContext, dir: string): number {
+	const primaryRoot = resolveWorktreePrimaryRoot(ctx.repoRoot ?? ctx.cwd);
+	const onLocalChain = isWithin(dir, ctx.cwd);
+	if (!primaryRoot || onLocalChain || !isWithin(dir, primaryRoot)) {
+		return calculateDepth(ctx.cwd, dir, path.sep);
+	}
+	const stopAt = projectContextStopAt(ctx.repoRoot, ctx.home);
+	const stopIncluded = !samePath(stopAt, ctx.home);
+	const offset = calculateDepth(ctx.cwd, stopAt, path.sep) + (stopIncluded ? 1 : 0);
+	return offset + calculateDepth(primaryRoot, dir, path.sep);
+}
+
+function projectContextStopAt(repoRoot: string | null, home: string): string {
+	const repoIsUnderHome = repoRoot !== null && isWithin(home, repoRoot) && !samePath(home, repoRoot);
+	return repoIsUnderHome ? home : (repoRoot ?? home);
+}
 // =============================================================================
 // Standalone context-file walker (AGENTS.md, CLAUDE.md, …)
 // =============================================================================
@@ -761,42 +784,72 @@ export async function loadStandaloneContextFiles(
 	const cwd = path.resolve(ctx.cwd);
 	const repoRoot = ctx.repoRoot ? path.resolve(ctx.repoRoot) : null;
 	const filesystemRoot = path.parse(cwd).root;
+	const seenPaths = new Set<string>();
+
+	const walk = async (
+		start: string,
+		boundary: string,
+		includeBoundary: boolean,
+		excludeHome: boolean,
+		depthBase: string,
+		depthOffset: number,
+	): Promise<void> => {
+		let current = start;
+		while (true) {
+			const atBoundary = samePath(current, boundary);
+			const atHome = excludeHome && samePath(current, home);
+			if (!(atHome || (atBoundary && !includeBoundary))) {
+				const candidate = path.join(current, fileName);
+				if (!seenPaths.has(candidate)) {
+					seenPaths.add(candidate);
+					const content = await readFile(candidate);
+
+					// Empty files contribute nothing and must not claim the depth scope:
+					// at a priority tie, an empty first-registered file would shadow a
+					// non-empty sibling (e.g. an empty AGENTS.md shadowing CLAUDE.md).
+					if (content !== null && content !== "") {
+						const parent = path.dirname(candidate);
+						const baseName = parent.split(path.sep).pop() ?? "";
+
+						if (!baseName.startsWith(".")) {
+							const fileDir = path.dirname(candidate);
+							const calculatedDepth = depthOffset + calculateDepth(depthBase, fileDir, path.sep);
+
+							items.push({
+								path: candidate,
+								content,
+								level: "project",
+								depth: calculatedDepth,
+								_source: createSourceMeta(providerId, candidate, "project"),
+							});
+						}
+					}
+				}
+			}
+			if (atBoundary) break;
+
+			const parent = path.dirname(current);
+			if (parent === current) break;
+			current = parent;
+		}
+	};
+
 	const cwdIsUnderHome = isWithin(home, cwd);
 	const repoIsHome = repoRoot !== null && samePath(home, repoRoot);
 	const repoIsUnderHome = repoRoot !== null && isWithin(home, repoRoot) && !repoIsHome;
 	const scanToHome = repoRoot !== null && cwdIsUnderHome && repoIsUnderHome;
 	const boundary = scanToHome ? home : (repoRoot ?? (cwdIsUnderHome ? home : filesystemRoot));
 	const includeBoundary = repoRoot === null ? cwdIsUnderHome : !samePath(boundary, home) || repoIsHome;
-	const excludeHome = scanToHome;
-	const projectRoot = repoRoot ?? cwd;
+	await walk(cwd, boundary, includeBoundary, scanToHome, cwd, 0);
 
-	let current = cwd;
-	while (true) {
-		const atBoundary = samePath(current, boundary);
-		const atHome = excludeHome && samePath(current, home);
-		const isConfigDir = path.basename(current).startsWith(".") && !samePath(current, projectRoot);
-		if (!(atHome || isConfigDir || (atBoundary && !includeBoundary))) {
-			const candidate = path.join(current, fileName);
-			const content = await readFile(candidate);
-
-			// Empty files contribute nothing and must not claim the depth scope:
-			// at a priority tie, an empty first-registered file would shadow a
-			// non-empty sibling (e.g. an empty AGENTS.md shadowing CLAUDE.md).
-			if (content !== null && content !== "") {
-				items.push({
-					path: candidate,
-					content,
-					level: "project",
-					depth: calculateDepth(cwd, current, path.sep),
-					_source: createSourceMeta(providerId, candidate, "project"),
-				});
-			}
-		}
-		if (atBoundary) break;
-
-		const parent = path.dirname(current);
-		if (parent === current) break;
-		current = parent;
+	const primaryRoot = resolveWorktreePrimaryRoot(repoRoot ?? cwd);
+	if (primaryRoot) {
+		const primaryIsHome = samePath(home, primaryRoot);
+		const primaryIsUnderHome = isWithin(home, primaryRoot) && !primaryIsHome;
+		const primaryBoundary = primaryIsUnderHome ? home : primaryRoot;
+		const primaryIncludeBoundary = primaryIsHome || !samePath(primaryBoundary, home);
+		const offset = calculateDepth(cwd, boundary, path.sep) + (includeBoundary ? 1 : 0);
+		await walk(primaryRoot, primaryBoundary, primaryIncludeBoundary, primaryIsUnderHome, primaryRoot, offset);
 	}
 
 	return { items, warnings };

@@ -18,12 +18,13 @@ import { type SystemPrompt, systemPromptCapability } from "../capability/system-
 import type { LoadContext, LoadResult } from "../capability/types";
 import {
 	discoverRuleFromMarkdown,
-	calculateDepth,
 	createSourceMeta,
+	getProjectContextDepth,
 	loadFilesFromDir,
 	mergeLoadResults,
 	scanSkillsFromDir,
 } from "./helpers";
+import { resolveWorktreePrimaryRoot } from "./worktree-domain";
 
 const PROVIDER_ID = "agents";
 const DISPLAY_NAME = "Agent Dirs (.agent/.agents)";
@@ -145,21 +146,36 @@ export function getUserPathCandidates(ctx: LoadContext, ...segments: string[]): 
  * project below it. This matches the standalone AGENTS.md walk
  * (`loadStandaloneContextFiles`, helpers.ts). A repository outside home, or one
  * rooted at home, keeps the repository root (or home) as its boundary.
+ *
+ * A linked worktree created outside the primary checkout's tree appends the
+ * primary checkout's chain after the worktree-local chain, so local entries
+ * keep precedence while domain config remains visible.
  */
 export function getProjectPathCandidates(ctx: LoadContext, ...segments: string[]): string[] {
-	const walkToHome = ctx.repoRoot !== null && ctx.repoRoot !== ctx.home && pathIsWithin(ctx.home, ctx.repoRoot);
-	const stopAt = walkToHome ? ctx.home : (ctx.repoRoot ?? ctx.home);
-	return agentDirPathCandidates(ctx, ...segments, stopAt);
+	const stopAt = projectWalkStopAt(ctx.repoRoot, ctx.home);
+	const paths = agentDirPathCandidates(ctx.cwd, ctx.home, ...segments, stopAt);
+	const primaryRoot = resolveWorktreePrimaryRoot(ctx.repoRoot ?? ctx.cwd);
+	if (primaryRoot) {
+		paths.push(
+			...agentDirPathCandidates(primaryRoot, ctx.home, ...segments, projectWalkStopAt(primaryRoot, ctx.home)),
+		);
+	}
+	return [...new Set(paths)];
 }
 
-/** 自 cwd 向上逐级产出 `.agent[s]/<segments>`，到 stopAt 为止（不含 stopAt 自身）。 */
-function agentDirPathCandidates(ctx: LoadContext, ...args: [...segments: string[], stopAt: string]): string[] {
+function projectWalkStopAt(repoRoot: string | null, home: string): string {
+	const walkToHome = repoRoot !== null && repoRoot !== home && pathIsWithin(home, repoRoot);
+	return walkToHome ? home : (repoRoot ?? home);
+}
+
+/** 自 cwd 向上逐级产出 `.agent[s]/<segments>`，到 stopAt 为止（含 stopAt，home 除外）。 */
+function agentDirPathCandidates(cwd: string, home: string, ...args: [...segments: string[], stopAt: string]): string[] {
 	const segments = args.slice(0, -1) as string[];
 	const stopAt = args[args.length - 1] as string;
 	const paths: string[] = [];
-	let current = ctx.cwd;
+	let current = cwd;
 	while (true) {
-		if (current !== ctx.home) {
+		if (current !== home) {
 			for (const baseDir of AGENT_DIR_CANDIDATES) {
 				paths.push(path.join(current, baseDir, ...segments));
 			}
@@ -285,7 +301,7 @@ async function loadContextFiles(ctx: LoadContext): Promise<LoadResult<ContextFil
 		if (!content) return null;
 		// filePath is <ancestor>/.agent(s)/AGENTS.md — go up past the config dir to the ancestor
 		const ancestorDir = path.dirname(path.dirname(filePath));
-		const depth = level === "project" ? calculateDepth(ctx.cwd, ancestorDir, path.sep) : undefined;
+		const depth = level === "project" ? getProjectContextDepth(ctx, ancestorDir) : undefined;
 		return { path: filePath, content, level, depth, _source: createSourceMeta(PROVIDER_ID, filePath, level) };
 	};
 
