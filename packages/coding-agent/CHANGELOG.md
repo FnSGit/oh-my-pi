@@ -798,6 +798,7 @@
 - Grouped providers in `/login` now show whether any of their sign-in methods is connected.
 
 - Linked worktrees created outside the primary checkout's tree now inherit its domain config: `.agents` skills, rules, prompts, commands, context files and system prompts, plus `.omp/agents`, with worktree-local entries taking precedence.
+- Windows browser relay discovery from WSL now allows 10 seconds for the PowerShell interop probe, avoiding false timeouts on cold starts.
 - The model picker's chart places each model at the Int and speed of the row its point selects, so another provider's stale score no longer shows a higher Int than that row.
 - The `browser.freezeOnTurnEnd` description and the browser docs no longer claim idle WebKit tabs draw nothing: they keep animating until closed or reaped by `browser.idleCloseSec` ([#21098](https://github.com/can1357/oh-my-pi/issues/21098)).
 - Moving the selection in `/extensions` no longer lags on the ALL tab when the project has tool files ([#21101](https://github.com/can1357/oh-my-pi/issues/21101))

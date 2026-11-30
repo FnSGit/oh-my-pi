@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "bun:test";
+import * as os from "node:os";
 import {
 	isClipboardTerminalLocal,
 	readImageFromClipboard,
@@ -15,6 +16,7 @@ const setPlatform = usePlatformEnv(["WSL_DISTRO_NAME", "WSL_INTEROP", "DISPLAY",
 /** Fakes the platform and environment of one test. */
 function on(platform: NodeJS.Platform, env: Record<string, string> = {}): void {
 	setPlatform(platform);
+	vi.spyOn(os, "release").mockReturnValue("6.8.0-generic");
 	Object.assign(process.env, env);
 }
 

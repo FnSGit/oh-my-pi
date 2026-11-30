@@ -110,14 +110,14 @@ async function readProbePipe(reader: ReadableStreamDefaultReader<Uint8Array>, ou
 export interface WindowsRelayDiscoveryOptions {
 	/** Helper argv; defaults to the PowerShell probe. */
 	command?: string[];
-	/** Fires when discovery has run too long; defaults to a 4 s timer. */
+	/** Fires when discovery has run too long; defaults to a 10 s timer. */
 	deadline?: AbortSignal;
 }
 
 /** Find the newest Windows relay whose file record, listener and HTTP identity agree. */
 export async function discoverWindowsRelay(
 	signal?: AbortSignal,
-	{ command = WINDOWS_PROBE_COMMAND, deadline = AbortSignal.timeout(4_000) }: WindowsRelayDiscoveryOptions = {},
+	{ command = WINDOWS_PROBE_COMMAND, deadline = AbortSignal.timeout(10_000) }: WindowsRelayDiscoveryOptions = {},
 ): Promise<RelayKind> {
 	throwIfAborted(signal);
 	const probeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
@@ -167,7 +167,7 @@ export async function discoverWindowsRelay(
 		throwIfAborted(signal);
 		if (deadline.aborted) {
 			throw new ToolError(
-				"Windows browser relay discovery timed out after 4 seconds. Try again or configure browser.relayUrl.",
+				"Windows browser relay discovery timed out after 10 seconds. Try again or configure browser.relayUrl.",
 			);
 		}
 		// Raw spawn errors can include the encoded command, and pipe data is untrusted.
