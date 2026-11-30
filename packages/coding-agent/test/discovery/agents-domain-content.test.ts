@@ -107,10 +107,7 @@ describe("agents provider domain-level content (every surface)", () => {
 	test("AGENTS.md loads from the domain directory and coexists with the repo copy", async () => {
 		const domainAgents = path.join(domain, ".agents");
 		await fs.mkdir(domainAgents, { recursive: true });
-		await fs.writeFile(
-			path.join(domainAgents, "AGENTS.md"),
-			"# Domain instructions\n\nUse the domain toolchain.",
-		);
+		await fs.writeFile(path.join(domainAgents, "AGENTS.md"), "# Domain instructions\n\nUse the domain toolchain.");
 		const repoAgents = path.join(repoRoot, ".agents");
 		await fs.mkdir(repoAgents, { recursive: true });
 		await fs.writeFile(path.join(repoAgents, "AGENTS.md"), "# Repo instructions\n\nUse the repo toolchain.");

@@ -153,10 +153,7 @@ export function getProjectPathCandidates(ctx: LoadContext, ...segments: string[]
 }
 
 /** 自 cwd 向上逐级产出 `.agent[s]/<segments>`，到 stopAt 为止（不含 stopAt 自身）。 */
-function agentDirPathCandidates(
-	ctx: LoadContext,
-	...args: [...segments: string[], stopAt: string]
-): string[] {
+function agentDirPathCandidates(ctx: LoadContext, ...args: [...segments: string[], stopAt: string]): string[] {
 	const segments = args.slice(0, -1) as string[];
 	const stopAt = args[args.length - 1] as string;
 	const paths: string[] = [];
