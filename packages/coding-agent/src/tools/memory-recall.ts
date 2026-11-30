@@ -46,7 +46,7 @@ export class MemoryRecallTool implements AgentTool<typeof memoryRecallSchema> {
 		if (cfgMemoryBackend.get(this.session.settings) === "mnemopi") {
 			const state = requireMnemopi(this.session);
 			return logFailure("recall", { backend: "mnemopi", bank: state.config.bank }, async () => {
-				const results = await state.recallResultsScoped(query);
+				const results = await state.recallResultsScoped(query, "tool");
 				if (results.length === 0) return undefined;
 				return { count: results.length, formatted: state.formatScopedRecallWithIds(results) };
 			});
