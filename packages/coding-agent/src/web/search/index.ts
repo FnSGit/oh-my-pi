@@ -841,6 +841,15 @@ async function executeSearch(
 	};
 }
 
+export interface RunSearchQueryOptions {
+	authStorage?: AuthStorage;
+	modelRegistry?: ModelRegistry;
+	sessionId?: string;
+	sessionModel?: Model<Api>;
+	settings?: Settings;
+	signal?: AbortSignal;
+}
+
 /**
  * Execute a web search query for CLI/testing workflows.
  *
@@ -850,14 +859,7 @@ async function executeSearch(
  */
 export async function runSearchQuery(
 	params: SearchQueryParams,
-	options: {
-		authStorage?: AuthStorage;
-		modelRegistry?: ModelRegistry;
-		sessionId?: string;
-		sessionModel?: Model<Api>;
-		settings?: Settings;
-		signal?: AbortSignal;
-	} = {},
+	options: RunSearchQueryOptions = {},
 ): Promise<{ content: Array<{ type: "text"; text: string }>; details: SearchResultDetails }> {
 	const createdAuthStorage = options.authStorage || options.modelRegistry ? undefined : await discoverAuthStorage();
 	const authStorage = options.authStorage ?? options.modelRegistry?.authStorage ?? createdAuthStorage;
