@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { findUnpackedInstalls, lastUsedProfile } from "../../src/tools/browser/relay/chromium-profiles";
 
@@ -30,34 +30,50 @@ it("reports per profile whether the unpacked extension is loaded, switched on, a
 });
 
 describe("lastUsedProfile", () => {
-	const edge = "Microsoft Edge";
+	let home: TempDir;
+
+	beforeEach(async () => {
+		home = await TempDir.create("@omp-chromium-profiles-");
+	});
+
+	afterEach(async () => {
+		await home.remove();
+	});
+
+	/** A browser's `Local State` listing `profiles` as `dir → display name`, with no last-used profile. */
+	async function localState(browserDir: string, profiles: Record<string, string>): Promise<void> {
+		const info_cache = Object.fromEntries(Object.entries(profiles).map(([dir, name]) => [dir, { name }]));
+		await Bun.write(
+			home.join("Library/Application Support", browserDir, "Local State"),
+			JSON.stringify({ profile: { info_cache } }),
+		);
+	}
+
+	/** An existing, empty profile directory. */
+	async function profile(browserDir: string, dir: string): Promise<void> {
+		await Bun.write(home.join("Library/Application Support", browserDir, dir, "Preferences"), JSON.stringify({}));
+	}
 
 	it("prefers the browser's own last-used profile", async () => {
-		await using home = await TempDir.create("@omp-last-used-");
 		await Bun.write(
-			home.join("Library/Application Support", edge, "Local State"),
+			home.join("Library/Application Support/Microsoft Edge/Local State"),
 			JSON.stringify({ profile: { last_used: "Profile 1", info_cache: { Default: {}, "Profile 1": {} } } }),
 		);
-		await Bun.write(home.join("Library/Application Support", edge, "Profile 1/Preferences"), "{}");
+		await profile("Microsoft Edge", "Profile 1");
 
-		expect(await lastUsedProfile(home.join("Library/Application Support", edge))).toBe("Profile 1");
+		expect(await lastUsedProfile(home.join("Library/Application Support/Microsoft Edge"))).toBe("Profile 1");
 	});
 
 	it("falls back to the first profile that exists when no last-used is recorded", async () => {
 		// Edge names its first profile after the account and `Local State` is unreadable
 		// where the data directory is TCC-protected, so `Default` is not a safe fallback.
-		await using home = await TempDir.create("@omp-last-used-");
-		await Bun.write(
-			home.join("Library/Application Support", edge, "Local State"),
-			JSON.stringify({ profile: { info_cache: { "Profile 1": { name: "Work" } } } }),
-		);
-		await Bun.write(home.join("Library/Application Support", edge, "Profile 1/Preferences"), "{}");
+		await localState("Microsoft Edge", { "Profile 1": "Work" });
+		await profile("Microsoft Edge", "Profile 1");
 
-		expect(await lastUsedProfile(home.join("Library/Application Support", edge))).toBe("Profile 1");
+		expect(await lastUsedProfile(home.join("Library/Application Support/Microsoft Edge"))).toBe("Profile 1");
 	});
 
 	it("keeps Default when the state file is absent", async () => {
-		await using home = await TempDir.create("@omp-last-used-");
-		expect(await lastUsedProfile(home.join("Library/Application Support", "Chromium"))).toBe("Default");
+		expect(await lastUsedProfile(home.join("Library/Application Support/Chromium"))).toBe("Default");
 	});
 });

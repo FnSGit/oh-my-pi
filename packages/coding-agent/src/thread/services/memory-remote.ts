@@ -98,6 +98,8 @@ export class RemoteMnemopiSessionState
 		formatScopedRecallContext: "callSync",
 		rememberScoped: "callSync",
 		getScopedStats: "callSync",
+		listScopedIndexEntries: "callSync",
+		formatScopedIndex: "callSync",
 		consolidate: "call",
 		listScopedIndexEntries: "callSync",
 		formatScopedIndex: "callSync",

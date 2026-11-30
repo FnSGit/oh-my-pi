@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -9,6 +9,7 @@ import {
 	filterChildShellEnv,
 	filterProcessEnv,
 	getDbBusyTimeoutMs,
+	isWsl,
 	parseEnvFile,
 	setInteractiveHost,
 	stripGitRepoLocationEnv,
@@ -20,7 +21,26 @@ const envModulePath = path.join(import.meta.dir, "..", "src", "env.ts");
 const onWindows = process.platform === "win32";
 
 afterEach(() => {
+	vi.restoreAllMocks();
 	for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { force: true, recursive: true });
+});
+
+describe("isWsl", () => {
+	it("detects WSL from the kernel release when interop env vars are absent", () => {
+		spyOn(os, "release").mockReturnValue("6.18.58.1-microsoft-standard-WSL2");
+		expect(isWsl("linux", {})).toBe(true);
+	});
+
+	it("does not treat a generic Linux kernel as WSL", () => {
+		spyOn(os, "release").mockReturnValue("6.8.0-generic");
+		expect(isWsl("linux", {})).toBe(false);
+	});
+
+	it("keeps interop env markers and the non-Linux platform guard", () => {
+		spyOn(os, "release").mockReturnValue("6.8.0-generic");
+		expect(isWsl("linux", { WSL_DISTRO_NAME: "Ubuntu" })).toBe(true);
+		expect(isWsl("darwin", { WSL_DISTRO_NAME: "Ubuntu" })).toBe(false);
+	});
 });
 
 /** Writes `.env` (and any extra files) into a fresh temp dir and returns the dir. */

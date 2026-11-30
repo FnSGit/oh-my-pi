@@ -8,7 +8,7 @@ import { ToolAbortError, ToolError } from "../../src/tools/tool-errors";
 const instance = "f65d5001-7536-450b-91dd-bb66f22dcc27";
 const tuple = `65535 ${instance}`;
 const noRelay = "No omp browser relay found on Windows. Open Chrome with the omp extension";
-const timedOut = "Windows browser relay discovery timed out after 4 seconds";
+const timedOut = "Windows browser relay discovery timed out after 10 seconds";
 // A watchdog inside the real subprocess prevents leaks if discovery fails to kill it.
 const hold = "await Bun.sleep(10_000);";
 const ignoreTerm = 'process.on("SIGTERM", () => {});';

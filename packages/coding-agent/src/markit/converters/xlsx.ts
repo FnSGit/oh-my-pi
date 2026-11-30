@@ -2,7 +2,7 @@
 
 import { type ConversionResult, type Converter, type StreamInfo, streamMatches } from "../types";
 import { createConverterXmlParser } from "./xml";
-import { XMLParser } from "@oh-my-pi/pi-utils/xml";
+import { type XMLParser } from "@oh-my-pi/pi-utils/xml";
 import { ZipPackage } from "@oh-my-pi/pi-utils/ar";
 import { resolvePartPath, stripElementPrefixes } from "../ooxml";
 
