@@ -321,8 +321,11 @@ interface AttemptStats {
 	failedResponseProvider: SearchResponse["provider"];
 	/** A keyless engine was skipped because `providers.webKeyless` is off. */
 	keylessSkipped: boolean;
-	/** Engines that answered but returned nothing inside the scope directives. */
-	scopeMisses: { id: SearchResponse["provider"]; label: string }[];
+	/**
+	 * Engines that answered, but with nothing inside the query's scope directives. Also in
+	 * `failures`, so an engine that answers later names them in its fallback note.
+	 */
+	scopeMisses: { provider: SearchProvider; error: SearchProviderError }[];
 }
 
 type SearchToolResult = { content: Array<{ type: "text"; text: string }>; details: SearchResultDetails };
@@ -549,7 +552,12 @@ async function searchSequential(
 			assertGroundedResult(load.loaded, response);
 			const constrained = constrainResponse(response, context.parsedQuery, context.scope);
 			if (constrained.scopeMiss) {
-				stats.scopeMisses.push({ id: provider.id, label: provider.label });
+				const miss = {
+					provider,
+					error: new SearchProviderError(provider.id, `no results inside \`${context.scope!.label}\``, 204),
+				};
+				stats.failures.push(miss);
+				stats.scopeMisses.push(miss);
 				continue;
 			}
 			const notes = [...constrained.notes];
@@ -694,7 +702,12 @@ async function searchDeep(
 	if (constrained.scopeMiss) {
 		// Every engine answered outside the requested scope: an empty result, not an error.
 		for (const entry of responses) {
-			stats.scopeMisses.push({ id: entry.provider.id, label: entry.provider.label });
+			const miss = {
+				provider: entry.provider,
+				error: new SearchProviderError(entry.provider.id, `no results inside \`${context.scope!.label}\``, 204),
+			};
+			stats.failures.push(miss);
+			stats.scopeMisses.push(miss);
 		}
 		return undefined;
 	}
@@ -796,15 +809,18 @@ async function executeSearch(
 
 	if (scope && stats.scopeMisses.length > 0) {
 		// Engines answered, just not inside the requested scope: an empty result, not an error.
-		const searched = stats.scopeMisses.map(miss => miss.label).join(", ");
-		const notes = fallbackNotes(failureDetails(failures), { label: searched });
+		const searched = stats.scopeMisses.map(miss => miss.provider.label).join(", ");
+		const failed = failureDetails(
+			stats.failures.filter(failure => !stats.scopeMisses.some(miss => miss === failure)),
+		);
 		const text = [
-			...notes.map(note => `Note: ${note}`),
+			...fallbackNotes(failed, { label: searched }).map(note => `Note: ${note}`),
 			`No results from ${searched} matched \`${scope.label}\`.`,
 		].join("\n");
+		const response: SearchResponse = { provider: stats.scopeMisses[0]!.provider.id, sources: [] };
 		return {
 			content: [{ type: "text" as const, text }],
-			details: { response: { provider: stats.scopeMisses[0]!.id, sources: [] } },
+			details: failed.length > 0 ? { response, failures: failed } : { response },
 		};
 	}
 
@@ -841,6 +857,15 @@ async function executeSearch(
 	};
 }
 
+export interface RunSearchQueryOptions {
+	authStorage?: AuthStorage;
+	modelRegistry?: ModelRegistry;
+	sessionId?: string;
+	sessionModel?: Model<Api>;
+	settings?: Settings;
+	signal?: AbortSignal;
+}
+
 /**
  * Execute a web search query for CLI/testing workflows.
  *
@@ -850,14 +875,7 @@ async function executeSearch(
  */
 export async function runSearchQuery(
 	params: SearchQueryParams,
-	options: {
-		authStorage?: AuthStorage;
-		modelRegistry?: ModelRegistry;
-		sessionId?: string;
-		sessionModel?: Model<Api>;
-		settings?: Settings;
-		signal?: AbortSignal;
-	} = {},
+	options: RunSearchQueryOptions = {},
 ): Promise<{ content: Array<{ type: "text"; text: string }>; details: SearchResultDetails }> {
 	const createdAuthStorage = options.authStorage || options.modelRegistry ? undefined : await discoverAuthStorage();
 	const authStorage = options.authStorage ?? options.modelRegistry?.authStorage ?? createdAuthStorage;
