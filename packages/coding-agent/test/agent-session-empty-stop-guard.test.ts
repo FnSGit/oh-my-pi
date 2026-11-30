@@ -389,7 +389,7 @@ describe("AgentSession empty stop guard", () => {
 		const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
 
 		const { session } = await createHarness([
-			recordCall("delta", "call-record-delta"),
+			recordCall,
 			emptyStop(),
 			emptyStop(),
 			emptyStop(),
