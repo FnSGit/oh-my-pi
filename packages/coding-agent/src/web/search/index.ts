@@ -876,7 +876,9 @@ async function executeSearch(
 	if (scope && stats.scopeMisses.length > 0) {
 		// Engines answered, just not inside the requested scope: an empty result, not an error.
 		const searched = stats.scopeMisses.map(miss => miss.provider.label).join(", ");
-		const failed = failureDetails(stats.failures.filter(failure => !stats.scopeMisses.some(miss => miss === failure)));
+		const failed = failureDetails(
+			stats.failures.filter(failure => !stats.scopeMisses.some(miss => miss === failure)),
+		);
 		const text = [
 			...fallbackNotes(failed, { label: searched }).map(note => `Note: ${note}`),
 			`No results from ${searched} matched \`${scope.label}\`.`,
