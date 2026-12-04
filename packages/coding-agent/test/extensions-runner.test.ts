@@ -496,7 +496,8 @@ describe("ExtensionRunner", () => {
 				`export default function(pi) { pi.on("context", async () => ({ messages: ${JSON.stringify(override)} })); }`,
 				input,
 			);
-			expect(result).toEqual(override);
+			// The runner tags handler-returned messages with the per-call context symbol.
+			expect(result).toMatchObject(override);
 		});
 
 		it("chains handlers — absent field on the second preserves the first's override", async () => {
