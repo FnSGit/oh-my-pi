@@ -5,12 +5,12 @@
  */
 
 import { hasFsCode, isEacces } from "@oh-my-pi/pi-utils";
-import { findUnpackedInstalls } from "../tools/browser/relay/chromium-profiles";
+import { installRelayInChrome, resolveChromeInstallTarget } from "../tools/browser/relay/chrome";
+import { findUnpackedInstalls, readUnpackedInstall } from "../tools/browser/relay/chromium-profiles";
 import { defaultRelayExtensionDir, extensionIdForPath } from "../tools/browser/relay/extension-files";
 import { installRelayExtension, registeredRelayExtensionIds, syncRelayInstalls } from "../tools/browser/relay/installs";
 import { runNativeHost } from "../tools/browser/relay/native-host";
 import { registerRelayNativeHost } from "../tools/browser/relay/native-host-manifest";
-import { installRelayInChrome } from "../tools/browser/relay/chrome";
 
 /** Subcommands supported by `omp browser-relay`. */
 export const BROWSER_RELAY_ACTIONS = ["install", "sync", "native-host"] as const;
@@ -64,50 +64,56 @@ async function runInstall(args: BrowserRelayCommandArgs): Promise<void> {
 	await registerRelayNativeHost(await registeredRelayExtensionIds());
 	console.log(`Installed the omp extension to ${dir}`);
 	const extensionId = extensionIdForPath(dir);
-	const profiles = await findUnpackedInstalls(extensionId);
+	const requestedProfile = args.chrome === false ? undefined : args.profile;
+	const target = requestedProfile === undefined ? undefined : await resolveChromeInstallTarget(requestedProfile);
+	const targetLabel =
+		requestedProfile === undefined
+			? undefined
+			: target
+				? `${target.browser.name} (${requestedProfile})`
+				: `Chrome profile "${requestedProfile}"`;
+	const readProfiles = async () => {
+		if (target) return [await readUnpackedInstall(extensionId, target.browser, target.profileDir)];
+		return requestedProfile === undefined ? findUnpackedInstalls(extensionId) : [];
+	};
+	let profiles = await readProfiles();
 
-	if (args.chrome !== false) {
-		const alreadyLoaded = profiles.some(profile => profile.loaded);
-		if (!alreadyLoaded) {
-			const report = await installRelayInChrome({
-				dir,
-				profile: args.profile,
-			}).catch((error: unknown) => {
-				const message = error instanceof Error ? error.message : String(error);
-				console.error(`Could not register the extension in Chrome: ${message}`);
-				// macOS 27 extends TCC protection to browser data directories: reading a
-				// profile's preferences needs Full Disk Access, which only the user can grant.
-				if (hasFsCode(error, "EPERM") || isEacces(error)) {
-					console.error(
-						"Grant Full Disk Access to this terminal (System Settings → Privacy & Security → Full Disk Access), then run this command again; or load the extension by hand in chrome://extensions / edge://extensions.",
-					);
-				}
-				return [];
-			});
-			for (const installed of report) {
+	if (args.chrome !== false && !profiles.some(profile => profile.loaded)) {
+		try {
+			const installTarget = requestedProfile === undefined ? await resolveChromeInstallTarget() : target;
+			if (installTarget) {
+				const restarted = await installRelayInChrome(dir, installTarget);
 				console.log(
-					`Registered in ${installed.browser} (${installed.profileDir})` +
-						`${installed.restarted ? "; Chrome was restarted" : ""}.`,
+					`Registered in ${installTarget.browser.name} (${installTarget.profileDir})` +
+						`${restarted ? "; Chrome was restarted" : ""}.`,
 				);
-			}
-			if (report.length > 0) {
-				// The record is live once Chrome has loaded it; give the restart a moment to prove it.
 				const deadline = Date.now() + 8_000;
-				while (Date.now() < deadline) {
-					const loaded = await findUnpackedInstalls(extensionId);
-					if (loaded.some(profile => profile.loaded)) break;
+				for (;;) {
+					profiles = await readProfiles();
+					if (profiles.some(profile => profile.loaded) || Date.now() >= deadline) break;
 					await Bun.sleep(250);
 				}
+				if (targetLabel && !profiles.some(profile => profile.loaded)) {
+					console.error(`Could not detect the extension in ${targetLabel} after registration.`);
+				}
+			} else if (targetLabel) {
+				console.error(`Could not register the extension in ${targetLabel}: no supported browser was found.`);
 			}
+		} catch (error) {
+			console.error(
+				`Could not register the extension in ${targetLabel ?? "Chrome"}: ${error instanceof Error ? error.message : String(error)}`,
+			);
 		}
 	}
 
-	const loaded = (await findUnpackedInstalls(extensionId)).filter(profile => profile.loaded);
+	const loaded = profiles.filter(profile => profile.loaded);
 	for (const { browser, profile, enabled } of loaded) {
+		const name =
+			requestedProfile !== undefined && profile !== requestedProfile ? `${profile}; ${requestedProfile}` : profile;
 		console.log(
 			enabled
-				? `${browser} (${profile}) has it loaded and reloads into this build by itself once idle.`
-				: `${browser} (${profile}) has it loaded but switched off; turn it on in chrome://extensions.`,
+				? `${browser} (${name}) has it loaded and reloads into this build by itself once idle.`
+				: `${browser} (${name}) has it loaded but switched off; turn it on in chrome://extensions.`,
 		);
 	}
 	if (loaded.length > 0) {
@@ -117,7 +123,11 @@ async function runInstall(args: BrowserRelayCommandArgs): Promise<void> {
 	}
 	const developerMode = profiles.some(profile => profile.developerMode);
 	console.log("");
-	console.log("No browser profile has it loaded yet. Chrome and Edge reserve that for you, once:");
+	console.log(
+		targetLabel
+			? `To load the extension manually in ${targetLabel}:`
+			: "No browser profile has it loaded yet. Chrome and Edge reserve that for you, once:",
+	);
 	console.log(
 		`  open chrome://extensions or edge://extensions${developerMode ? "" : ", turn on Developer mode"}, click "Load unpacked" and pick ${dir}`,
 	);

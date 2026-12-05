@@ -12,7 +12,7 @@ import type {
 } from "@oh-my-pi/pi-mnemopi";
 import type * as MnemopiCoreNs from "@oh-my-pi/pi-mnemopi/core";
 import type { LocalModelInitializer } from "@oh-my-pi/pi-mnemopi/core";
-import { logger, prompt, toError, withLoopPhase } from "@oh-my-pi/pi-utils";
+import { logger, prompt, toError, untilAborted, withLoopPhase } from "@oh-my-pi/pi-utils";
 import {
 	composeRecallQuery,
 	prepareEmbeddableRetentionTranscript,
@@ -52,7 +52,11 @@ interface RecallBlock {
 /** A recall result, possibly cut to the prefix the injection budget leaves visible. */
 type RecallCandidate = RecallResult & { cut?: boolean };
 
-/** Bound optional context selection so an unavailable judge cannot hold the user turn indefinitely. */
+/**
+ * Bound optional context selection so a busy embedder or an unavailable judge cannot hold the
+ * user turn indefinitely: automatic recall waits this long for its query embedding, then for
+ * its relevance check.
+ */
 const AUTOMATIC_RECALL_TIMEOUT_MS = 10_000;
 
 // The mnemopi package pulls the embeddings stack; keep it off the CLI startup
@@ -314,6 +318,8 @@ export interface MnemopiSessionStateOptions {
 	hasRecalledForFirstTurn?: boolean;
 	/** Override the judge-role chain that `mnemopi.recallRelevance` consults. */
 	automaticRecallJudge?: Pick<ChainJudge, "withCandidate">;
+	/** Override how long automatic recall waits for each of its query embedding and relevance check. */
+	automaticRecallTimeoutMs?: number;
 }
 
 /** Who issued a scoped recall; recorded in the mnemopi `recall_events` audit table. */
@@ -380,6 +386,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 	#retentionCursorLoaded = false;
 	#recallGeneration = 0;
 	readonly #automaticRecallJudge?: Pick<ChainJudge, "withCandidate">;
+	readonly #automaticRecallTimeoutMs: number;
 
 	constructor(options: MnemopiSessionStateOptions) {
 		this.sessionId = options.sessionId;
@@ -387,6 +394,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 		this.session = options.session;
 		this.aliasOf = options.aliasOf;
 		this.#automaticRecallJudge = options.automaticRecallJudge;
+		this.#automaticRecallTimeoutMs = options.automaticRecallTimeoutMs ?? AUTOMATIC_RECALL_TIMEOUT_MS;
 		this.lastRetainedTurn = options.lastRetainedTurn ?? 0;
 		this.hasRecalledForFirstTurn = options.hasRecalledForFirstTurn ?? false;
 		const parent = options.aliasOf;
@@ -697,7 +705,20 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 		});
 	}
 
-	async collectScopedRecallResults(query: string, channel: MnemopiRecallChannel = "other"): Promise<RecallResult[]> {
+	collectScopedRecallResults(query: string, channel: MnemopiRecallChannel = "other"): Promise<RecallResult[]> {
+		return this.#collectRecall(query, undefined, channel);
+	}
+
+	/**
+	 * Recalls `query` from every recall bank. Once `embedDeadline` aborts, the banks still to
+	 * recall rank by keyword alone instead of waiting for the query embedding (a parent on
+	 * another thread recalls without the deadline).
+	 */
+	async #collectRecall(
+		query: string,
+		embedDeadline?: AbortSignal,
+		channel: MnemopiRecallChannel = "other",
+	): Promise<RecallResult[]> {
 		const parent = this.#remoteParent();
 		if (parent) return await parent.collectScopedRecallResults(query, channel);
 		const scoped = this.#local();
@@ -713,10 +734,14 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 			let targetSucceeded = false;
 			try {
 				for (const recallQuery of queries) {
+					const queryEmbedding = embedDeadline
+						? await embedQueryUntil(target.memory, recallQuery, embedDeadline)
+						: undefined;
 					const results = await target.memory.recallEnhanced(recallQuery, this.config.recallLimit, {
 						includeFacts: true,
 						channelId: target.bank,
 						recallContext: { sessionId: this.sessionId, channel },
+						queryEmbedding,
 					});
 					targetSucceeded = true;
 					withLoopPhase("mnemopi.recall", () => {
@@ -820,7 +845,12 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 		channel: MnemopiRecallChannel = "other",
 		budget?: (block: string) => string,
 	): Promise<RecallBlock | undefined> {
-		const recalled = await this.collectScopedRecallResults(query, channel);
+		const deadline = AbortSignal.timeout(this.#automaticRecallTimeoutMs);
+		const recalled = await this.#collectRecall(
+			query,
+			signal ? AbortSignal.any([signal, deadline]) : deadline,
+			channel,
+		);
 		if (signal?.aborted) return undefined;
 		const results: RecallCandidate[] | undefined = this.#relevanceFilterActive()
 			? await this.#filterAutomaticRecall(query, budget ? visibleCandidates(recalled, budget) : recalled, signal)
@@ -866,7 +896,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 				});
 			return await filterRelevantMemories(query, candidates, judge, {
 				signal,
-				timeoutMs: AUTOMATIC_RECALL_TIMEOUT_MS,
+				timeoutMs: this.#automaticRecallTimeoutMs,
 				nativeOnly,
 			});
 		} catch (error) {
@@ -874,7 +904,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 				logger.warn("Mnemopi: automatic recall relevance check failed", { error: toError(error).message });
 				this.session.emitNotice(
 					"warning",
-					`Automatic memory recall skipped: the task relevance check failed or exceeded ${AUTOMATIC_RECALL_TIMEOUT_MS / 1000} seconds. Explicit memory search is still available.`,
+					`Automatic memory recall skipped: the task relevance check failed or exceeded ${this.#automaticRecallTimeoutMs / 1000} seconds. Explicit memory search is still available.`,
 					"mnemopi",
 				);
 			}
@@ -905,15 +935,17 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 	}
 
 	/**
-	 * What the transcript records for a fresh recall: the block as delivered, so a later
-	 * budget change cannot show a resumed turn memories the bookkeeping never saw, and the
-	 * memories that block shows. One the budget cut keeps only its visible prefix.
+	 * What the transcript records for a fresh recall of `query`: the block as delivered, so a
+	 * later budget change cannot show a resumed turn memories the bookkeeping never saw, the
+	 * memories that block shows, and the query that chose their previews. One the budget cut
+	 * keeps only its visible prefix.
 	 */
-	#deliveredRecall(recall: RecallBlock, budget: (block: string) => string): PersistedRecall {
+	#deliveredRecall(recall: RecallBlock, budget: (block: string) => string, query: string): PersistedRecall {
 		const delivered = recall.text ? budget(recall.text) : "";
 		const shown = delivered.replace(/…$/, "").length;
 		return {
 			text: delivered,
+			query,
 			memories: recall.memories.flatMap(({ id, text, offset, cut }): RecalledMemory[] => {
 				if (offset >= shown) return [];
 				const visible = shown - offset;
@@ -925,11 +957,20 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 
 	/**
 	 * Compares a reused recall's memories with the live store as the recall block would
-	 * show them now. Returns the model-facing note about what changed since the model last
-	 * heard, and the memories still current, or undefined when nothing changed.
+	 * show them now, previewed for the recall's `query`. Returns the model-facing note about
+	 * what changed since the model last heard, and the memories still current, or undefined
+	 * when nothing changed.
 	 */
-	#recallChanges(memories: readonly RecalledMemory[]): { content: string; memories: RecalledMemory[] } | undefined {
+	#recallChanges(
+		memories: readonly RecalledMemory[],
+		query: string | undefined,
+	): { content: string; memories: RecalledMemory[] } | undefined {
 		const { clipRecallContent } = requireMnemopi();
+		// The shared bank is also recalled with a broadened query, which may have chosen the preview.
+		const scoped = this.#scoped;
+		const fallback =
+			query && scoped ? deriveSharedRecallFallbackQuery(query, scoped.retain.bank, scoped.global?.bank) : undefined;
+		const queries = fallback ? [query, fallback] : [query];
 		const removed: string[] = [];
 		const updated: Array<{ before: string; after: string }> = [];
 		const current: RecalledMemory[] = [];
@@ -941,12 +982,13 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 			}
 			// Compare what a fresh recall would show: a fact recalls as its object.
 			const content = hit.store === "fact" ? factRecallContent(hit.row.metadata) : hit.row.content;
-			const text = recalledText(clipRecallContent(content).content);
+			const previews = queries.map(q => recalledText(clipRecallContent(content, undefined, q).content));
 			// A cut memory changed only if the part the model saw did.
-			if (memory.cut ? text.startsWith(memory.text) : text === memory.text) {
+			if (previews.some(text => (memory.cut ? text.startsWith(memory.text) : text === memory.text))) {
 				current.push(memory);
 				continue;
 			}
+			const text = previews[0];
 			// The block already carried this memory past the relevance gate, so its update is reported as is.
 			current.push({ id: memory.id, text });
 			updated.push({ before: quoteMemoryText(memory.text), after: quoteMemoryText(text) });
@@ -976,7 +1018,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 		if (persisted !== undefined) {
 			// The note carries what it reports, so a turn that never delivers it leaves the
 			// change for the next resume to report.
-			const changes = this.#recallChanges(persisted.memories);
+			const changes = this.#recallChanges(persisted.memories, persisted.query);
 			return {
 				context: persisted.text || undefined,
 				notice: changes && {
@@ -996,7 +1038,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 		// An aborted or failed relevance check delivers nothing yet still consumes the first turn: one
 		// attempt per session, so the system prompt never changes mid-session. Nothing is persisted, so a
 		// resume recalls afresh.
-		const record = recall && this.#deliveredRecall(recall, budget);
+		const record = recall && this.#deliveredRecall(recall, budget, truncated);
 		// The staged block and the transcript carry it as delivered; the session caches the
 		// full one, which every later prompt render cuts to the current budget.
 		return {
@@ -1164,7 +1206,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 			try {
 				const budget = (block: string) => this.budgetRecallBlock(block);
 				const recall = await this.#recallBlock(truncated, undefined, "auto", budget);
-				record = recall && this.#deliveredRecall(recall, budget);
+				record = recall && this.#deliveredRecall(recall, budget, truncated);
 				context = recall?.text;
 			} catch (error) {
 				logger.warn("Mnemopi: auto-recall failed", {
@@ -1430,6 +1472,22 @@ function dedupeScopedTargets(targets: readonly MnemopiScopedMemory[]): readonly 
 
 function uniqueBanks(banks: readonly string[]): readonly string[] {
 	return [...new Set(banks)];
+}
+
+/**
+ * `memory`'s embedding of `query`, or null (keyword-only recall) when `deadline` aborts first.
+ * An abandoned embedding keeps running and lands in mnemopi's query cache.
+ */
+async function embedQueryUntil(memory: Mnemopi, query: string, deadline: AbortSignal): Promise<number[] | null> {
+	if (deadline.aborted) return null;
+	try {
+		const vector = await untilAborted(deadline, memory.embedQuery(query));
+		return vector && Array.from(vector);
+	} catch (error) {
+		if (!deadline.aborted) throw error;
+		logger.warn("Mnemopi: automatic recall stopped waiting for the query embedding; recalling by keyword");
+		return null;
+	}
 }
 
 /**

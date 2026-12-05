@@ -17,6 +17,7 @@ import type {
 	SleepResult,
 } from "./beam/types";
 import { EpisodicGraph } from "./episodic-graph";
+import { embedQuery, type Vector } from "./embeddings";
 import {
 	isPiAiModel,
 	type MnemopiEmbeddingRuntimeOptions,
@@ -509,6 +510,16 @@ export class Mnemopi {
 				includeFacts: options.includeFacts,
 			}),
 		);
+	}
+
+	/**
+	 * Embeds a recall `query` with this instance's embedding settings, the vector
+	 * {@link recallEnhanced} derives when no `queryEmbedding` is passed; null when
+	 * embeddings are off or the provider failed. Callers that bound the wait pass the
+	 * result (or `null` for keyword-only recall) as `queryEmbedding`.
+	 */
+	embedQuery(query: string): Promise<Vector | null> {
+		return this.#withRuntimeOptions("mnemopi.recall", () => embedQuery(query));
 	}
 
 	getContext(limit = 10): unknown[] {

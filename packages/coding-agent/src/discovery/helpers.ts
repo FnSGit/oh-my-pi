@@ -97,6 +97,35 @@ export function parseRequestIdFormat(value: unknown): MCPRequestIdFormat | undef
 	return undefined;
 }
 
+/** `process.platform` values an MCP server's `platforms` list may name. */
+const MCP_PLATFORMS: Record<NodeJS.Platform, true> = {
+	aix: true,
+	android: true,
+	cygwin: true,
+	darwin: true,
+	freebsd: true,
+	haiku: true,
+	linux: true,
+	netbsd: true,
+	openbsd: true,
+	sunos: true,
+	win32: true,
+};
+
+/**
+ * Parse an MCP `platforms` list. Anything but an array of known `process.platform`
+ * values is dropped, so a typo such as `"windows"` cannot hide the server everywhere.
+ */
+export function parseMcpPlatforms(value: unknown): NodeJS.Platform[] | undefined {
+	if (
+		!Array.isArray(value) ||
+		!value.every(entry => typeof entry === "string" && Object.hasOwn(MCP_PLATFORMS, entry))
+	) {
+		return undefined;
+	}
+	return value as NodeJS.Platform[];
+}
+
 /**
  * Parse a comma-separated string into an array of trimmed, non-empty strings.
  */
@@ -218,6 +247,7 @@ export interface ParsedAgentFields {
 	thinkingLevel?: ConfiguredThinkingLevel;
 	autoloadSkills?: string[];
 	readSummarize?: boolean;
+	memory?: boolean;
 	blocking?: boolean;
 	/** `true` = keep the output schema (and with it `yield`) when `task.structured` is off. */
 	structured?: boolean;
@@ -294,6 +324,7 @@ export function parseAgentFields(frontmatter: Record<string, unknown>): ParsedAg
 	const blocking = parseBoolean(frontmatter.blocking);
 	const structured = parseBoolean(frontmatter.structured);
 	const readSummarize = parseBoolean(frontmatter.readSummarize);
+	const memory = parseBoolean(frontmatter.memory);
 	// prewalk: true → hand off to the default prewalk target; "<pattern>" → custom target.
 	let prewalk: boolean | string | undefined = parseBoolean(frontmatter.prewalk);
 	if (prewalk === undefined && typeof frontmatter.prewalk === "string") {
@@ -321,6 +352,7 @@ export function parseAgentFields(frontmatter: Record<string, unknown>): ParsedAg
 		structured,
 		autoloadSkills,
 		readSummarize,
+		memory,
 		prewalk,
 		advisor,
 	};
@@ -703,6 +735,11 @@ function isWithin(parent: string, child: string): boolean {
  * home directory's own copy as project context. A repository rooted at the
  * home directory itself is not "nested below" it, so the home-level file
  * remains project context.
+ *
+ * Files in a directory whose name starts with `.` are skipped: those are
+ * config directories (`repo/.agents/`, `~/.codex/`) owned by other providers.
+ * The project root itself (the repository root, or cwd without one) is exempt,
+ * so a repository cloned to `~/.dotfiles` still loads its own files.
  */
 export async function loadStandaloneContextFiles(
 	ctx: LoadContext,
@@ -715,6 +752,7 @@ export async function loadStandaloneContextFiles(
 	const cwd = path.resolve(ctx.cwd);
 	const repoRoot = ctx.repoRoot ? path.resolve(ctx.repoRoot) : null;
 	const filesystemRoot = path.parse(cwd).root;
+	const projectRoot = repoRoot ?? cwd;
 	const seenPaths = new Set<string>();
 
 	const walk = async (
@@ -739,11 +777,13 @@ export async function loadStandaloneContextFiles(
 					// at a priority tie, an empty first-registered file would shadow a
 					// non-empty sibling (e.g. an empty AGENTS.md shadowing CLAUDE.md).
 					if (content !== null && content !== "") {
-						const parent = path.dirname(candidate);
-						const baseName = parent.split(path.sep).pop() ?? "";
+						const fileDir = path.dirname(candidate);
+						const baseName = fileDir.split(path.sep).pop() ?? "";
 
-						if (!baseName.startsWith(".")) {
-							const fileDir = path.dirname(candidate);
+						// Dot directories are config dirs (`repo/.agents/`, `~/.codex/`) owned by other
+						// providers. The project root itself is exempt, so a repository cloned to
+						// `~/.dotfiles` still loads its own files.
+						if (!baseName.startsWith(".") || samePath(fileDir, projectRoot)) {
 							const calculatedDepth = depthOffset + calculateDepth(depthBase, fileDir, path.sep);
 
 							items.push({

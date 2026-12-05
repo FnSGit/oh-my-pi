@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [19.4.2] - 2026-12-03
+
+### Breaking Changes
+
+- `scanRenderability()`, `resolveShapeAndScan()`, and `frames()` now return promises because installed-font lookup no longer blocks the event loop. Update callers to await the results ([#21366](https://github.com/can1357/oh-my-pi/issues/21366)).
+
+## [19.4.0] - 2026-11-30
+
 ### Fixed
 
 - Fixed Nerd Font icons in terminal output and session titles forcing snapcompact to fall back to text compaction ([#20999](https://github.com/can1357/oh-my-pi/issues/20999)).
