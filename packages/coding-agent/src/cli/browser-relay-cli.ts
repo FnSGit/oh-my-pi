@@ -100,9 +100,15 @@ async function runInstall(args: BrowserRelayCommandArgs): Promise<void> {
 				console.error(`Could not register the extension in ${targetLabel}: no supported browser was found.`);
 			}
 		} catch (error) {
-			console.error(
-				`Could not register the extension in ${targetLabel ?? "Chrome"}: ${error instanceof Error ? error.message : String(error)}`,
-			);
+			const message = error instanceof Error ? error.message : String(error);
+			console.error(`Could not register the extension in ${targetLabel ?? "Chrome"}: ${message}`);
+			// macOS 27 extends TCC protection to browser data directories: reading a
+			// profile's preferences needs Full Disk Access, which only the user can grant.
+			if (hasFsCode(error, "EPERM") || isEacces(error)) {
+				console.error(
+					"Grant Full Disk Access to this terminal (System Settings → Privacy & Security → Full Disk Access), then run this command again; or load the extension by hand in chrome://extensions / edge://extensions.",
+				);
+			}
 		}
 	}
 
