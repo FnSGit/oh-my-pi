@@ -19,7 +19,7 @@ import type { SearchParams } from "./base";
 import { SearchProvider } from "./base";
 import { classifyProviderHttpError, withHardTimeout } from "./utils";
 
-import { cfgExaEnabled, cfgExaSearchDelayMs } from "../../settings";
+import { cfgExaEnabled, cfgExaSearchDelayMs, cfgExaSearchMode } from "../../settings";
 
 const EXA_API_URL = "https://api.exa.ai/search";
 const EXA_MCP_URL = "https://mcp.exa.ai/mcp";
@@ -108,14 +108,11 @@ export function resetExaSearchThrottleForTest(): void {
 	exaSearchThrottle = Promise.resolve();
 }
 
-type ExaSearchType = "neural" | "fast" | "auto" | "deep";
-
-type ExaSearchParamType = ExaSearchType | "keyword";
-
 export interface ExaSearchParams {
 	query: string;
 	num_results?: number;
-	type?: ExaSearchParamType;
+	/** `lite` (default): low-latency search, highlights as snippets. `full`: `auto` with billed per-result summaries. */
+	mode?: "lite" | "full";
 	include_domains?: string[];
 	exclude_domains?: string[];
 	start_published_date?: string;
@@ -220,12 +217,6 @@ function parseExaMcpTextPayload(payload: unknown): ExaSearchResponse | null {
 	return { results };
 }
 
-export function normalizeSearchType(type: ExaSearchParamType | undefined): ExaSearchType {
-	if (!type) return "auto";
-	if (type === "keyword") return "fast";
-	return type;
-}
-
 /** Maximum number of per-result summaries to include in the synthesized answer. */
 const MAX_ANSWER_SUMMARIES = 3;
 
@@ -251,8 +242,11 @@ export function buildExaRequestBody(params: ExaSearchParams): Record<string, unk
 	const body: Record<string, unknown> = {
 		query: params.query,
 		numResults: params.num_results ?? 10,
-		type: normalizeSearchType(params.type),
-		contents: params.deep ? { text: { maxCharacters: 2_000 } } : { summary: { query: params.query } },
+		...(params.deep
+			? { type: "auto", contents: { text: { maxCharacters: 2_000 } } }
+			: params.mode === "full"
+				? { type: "auto", contents: { summary: { query: params.query } } }
+				: { type: "lite", contents: { highlights: { maxCharacters: MAX_EXA_SNIPPET_CHARS } } }),
 	};
 	if (params.include_domains?.length) {
 		body.includeDomains = params.include_domains;
@@ -420,7 +414,7 @@ export async function searchExa(params: ExaSearchParams): Promise<SearchResponse
 			sources.push({
 				title: result.title ?? result.url,
 				url: result.url,
-				snippet: (result.summary || result.text || result.highlights?.join(" ") || undefined)?.slice(
+				snippet: (result.highlights?.join(" ") || result.summary || result.text || undefined)?.slice(
 					0,
 					MAX_EXA_SNIPPET_CHARS,
 				),
@@ -475,6 +469,7 @@ export class ExaProvider extends SearchProvider {
 			...directiveParams(parsed),
 			num_results: params.numSearchResults ?? params.limit,
 			deep: params.depth === "deep",
+			mode: cfgExaSearchMode.get(settings),
 			signal: params.signal,
 			timeoutMs: params.timeoutMs,
 			authStorage: params.authStorage,

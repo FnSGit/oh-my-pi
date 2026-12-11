@@ -29,6 +29,7 @@ import {
 	getContext,
 	getGlobalWorkingStats,
 	getWorkingStats,
+	compactGraphLinks,
 	importFromDict,
 	invalidate,
 	listIndex,
@@ -63,6 +64,9 @@ import type {
 export { clipRecallContent } from "./recall";
 export { initBeam } from "./schema";
 export type * from "./types";
+
+/** Link cleanup budget after a sleep: consolidation is already the bank's maintenance step, so it takes a larger slice. */
+const SLEEP_LINK_COMPACTION_MS = 250;
 
 const DEFAULT_CONFIG: BeamConfig = {
 	workingMemoryLimit: 1000,
@@ -344,11 +348,15 @@ export class BeamMemory implements BeamMemoryState {
 	}
 
 	sleep(dryRun = false): SleepResult {
-		return sleep(this, dryRun);
+		const result = sleep(this, dryRun);
+		if (!dryRun) compactGraphLinks(this, SLEEP_LINK_COMPACTION_MS);
+		return result;
 	}
 
 	sleepAllSessions(dryRun = false): SleepResult {
-		return sleepAllSessions(this, dryRun);
+		const result = sleepAllSessions(this, dryRun);
+		if (!dryRun) compactGraphLinks(this, SLEEP_LINK_COMPACTION_MS);
+		return result;
 	}
 
 	getConsolidationLog(limit = 10): unknown[] {

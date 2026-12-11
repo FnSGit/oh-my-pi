@@ -206,6 +206,7 @@ function resolveRuntimeOptions(options: MnemopiOptions): ResolvedMnemopiRuntimeO
 	const embeddingMaxInputChars = nestedEmbeddings?.maxInputChars;
 	const embeddingBatchSize = nestedEmbeddings?.batchSize;
 	const embeddingQueryPrefix = nestedEmbeddings?.queryPrefix;
+	const embeddingDenseMinCosine = nestedEmbeddings?.denseMinCosine;
 	const embeddingInputType = nestedEmbeddings?.inputType;
 	const embeddingOnRequestFailed = nestedEmbeddings?.onRequestFailed;
 
@@ -221,6 +222,7 @@ function resolveRuntimeOptions(options: MnemopiOptions): ResolvedMnemopiRuntimeO
 		embeddingMaxInputChars !== undefined ||
 		embeddingBatchSize !== undefined ||
 		embeddingQueryPrefix !== undefined ||
+		embeddingDenseMinCosine !== undefined ||
 		embeddingInputType !== undefined ||
 		embeddingOnRequestFailed !== undefined
 			? {
@@ -235,6 +237,7 @@ function resolveRuntimeOptions(options: MnemopiOptions): ResolvedMnemopiRuntimeO
 					maxInputChars: embeddingMaxInputChars,
 					batchSize: embeddingBatchSize,
 					queryPrefix: embeddingQueryPrefix,
+					denseMinCosine: embeddingDenseMinCosine,
 					inputType: embeddingInputType,
 					onRequestFailed: embeddingOnRequestFailed,
 				}

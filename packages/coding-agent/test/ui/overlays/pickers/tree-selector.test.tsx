@@ -1,5 +1,6 @@
 /** @jsxImportSource @oh-my-pi/pi-tui */
 import { expect, test } from "bun:test";
+import { setKeyHintPlatform } from "@oh-my-pi/pi-tui/theme/keys";
 import type { SessionMessageEntry } from "../../../../src/session/session-entries";
 import { TreeSelector, type TreeSelectorNode } from "../../../../src/ui/overlays/pickers/tree-selector";
 import { withPainted } from "../../../helpers/codingagen-11";
@@ -51,7 +52,11 @@ test("the ASCII tree paints fork guides and active-path bullets", () => {
 	const { roots, leaf } = build();
 	const rows = withPainted(tree(roots, leaf), paint => paint(120), { ascii: true });
 	expect(rows.find(row => row.includes("branch one"))).toContain("'- [mark] user: branch one");
-	expect(rows.find(row => row.includes("branch two"))).toContain("|- * user: branch two");
+	// The active branch goes on at the fork's depth, after the side branch closed.
+	const two = rows.find(row => row.includes("branch two"))!;
+	expect(two).toContain("* user: branch two");
+	expect(two).not.toMatch(/[|'`]-/);
+	expect(two.indexOf("user: branch two")).toBe(rows.find(row => row.includes("hi there"))!.indexOf("assistant:"));
 });
 
 test("a session thousands of entries deep opens on its newest entry", () => {

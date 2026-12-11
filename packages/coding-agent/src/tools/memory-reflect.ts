@@ -51,7 +51,7 @@ export class MemoryReflectTool implements AgentTool<typeof memoryReflectSchema> 
 					"tool",
 				);
 				if (results.length === 0) return NOTHING_FOUND;
-				return `Based on recalled memories:\n\n${state.formatContextScoped(results)}`;
+				return `Based on recalled memories:\n\n${await state.formatContextScoped(results)}`;
 			});
 		}
 		const state = requireHindsight(this.session);
