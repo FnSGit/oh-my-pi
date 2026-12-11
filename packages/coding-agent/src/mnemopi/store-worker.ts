@@ -61,6 +61,7 @@ const serveBank: RpcServe<Mnemopi, MnemopiBankProtocol> = {
 	},
 	formatContext: (bank, results, format) => bank.beam.formatContext(results, format),
 	getStats: bank => bank.getStats(),
+	listIndex: (bank, options) => bank.listIndex(options),
 	retentionCursorRows: (bank, sessionId) => {
 		using statement = bank.beam.db.prepare<MnemopiRetentionCursorRow, [string]>(`
 			SELECT

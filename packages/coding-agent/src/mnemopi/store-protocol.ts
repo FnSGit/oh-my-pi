@@ -10,6 +10,8 @@
  */
 import type {
 	MemoryFacadeStats,
+	MemoryIndexEntry,
+	MemoryIndexOptions,
 	MnemopiOptions,
 	RecallEnhancedOptions,
 	RecallFacadeOptions,
@@ -79,6 +81,7 @@ export type MnemopiBankProtocol = {
 	embedQuery: RpcMethod<[query: string], number[] | null>;
 	formatContext: RpcMethod<[results: readonly RecallResult[], format: "bullet" | "json"], string>;
 	getStats: RpcMethod<[], MemoryFacadeStats>;
+	listIndex: RpcMethod<[options?: MemoryIndexOptions], MemoryIndexEntry[]>;
 	retentionCursorRows: RpcMethod<[sessionId: string], MnemopiRetentionCursorRow[]>;
 	setBusyTimeout: RpcMethod<[timeoutMs: number], void>;
 	/** Consolidates this session's eligible working memory, or every session's with `allSessions`. */

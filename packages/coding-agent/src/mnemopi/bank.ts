@@ -11,6 +11,8 @@
  */
 import type {
 	MemoryFacadeStats,
+	MemoryIndexEntry,
+	MemoryIndexOptions,
 	MnemopiOptions,
 	RecallResult,
 	RememberFacadeOptions,
@@ -44,6 +46,7 @@ class RemoteMnemopiBank extends remoteClass<MnemopiBankProtocol>()({
 	embedQuery: "call",
 	formatContext: "call",
 	getStats: "call",
+	listIndex: "call",
 	retentionCursorRows: "call",
 	setBusyTimeout: "call",
 	sleep: "call",
@@ -207,6 +210,10 @@ export class MnemopiBank {
 
 	getStats(): Promise<MemoryFacadeStats> {
 		return this.#run(bank => bank.getStats());
+	}
+	/** Live rows for the compact prompt index; reads never touch embeddings. */
+	listIndex(options: MemoryIndexOptions = {}): Promise<MemoryIndexEntry[]> {
+		return this.#run(bank => bank.listIndex(options));
 	}
 
 	/** The coding-agent transcript rows retained for `sessionId`, oldest first. */

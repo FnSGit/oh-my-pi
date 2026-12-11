@@ -98,8 +98,8 @@ export class RemoteMnemopiSessionState
 		formatScopedRecallContext: "call",
 		rememberScoped: "call",
 		getScopedStats: "call",
-		listScopedIndexEntries: "callSync",
-		formatScopedIndex: "callSync",
+		listScopedIndexEntries: "call",
+		formatScopedIndex: "call",
 		consolidate: "call",
 	})
 	implements MnemopiSessionStateApi {}

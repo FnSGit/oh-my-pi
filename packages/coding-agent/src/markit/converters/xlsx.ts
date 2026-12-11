@@ -78,10 +78,3 @@ export class XlsxConverter implements Converter {
 		return { markdown: sections.join("\n\n") };
 	}
 }
-
-/** Parses a part and normalizes element names, so prefixed producers (`<x:workbook>`) read like `<workbook>`. */
-function parseDocument<T>(parser: XMLParser, xml: string): T {
-	const document = parser.parse(xml) as T;
-	stripElementPrefixes(document);
-	return document;
-}

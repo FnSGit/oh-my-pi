@@ -15,7 +15,7 @@ export async function readXmlPart(zip: ZipPackage, path: string, rootName: strin
 
 /**
  * OOXML producers may bind the same namespace to any prefix (`<x:workbook>`), so element
- * lookups compare local names when the qualified names differ; exact matches still win first.
+ * lookups fall back to local-name equality when the qualified names differ.
  */
 function matchesName(name: string, query: string): boolean {
 	if (name === query) return true;
@@ -23,7 +23,7 @@ function matchesName(name: string, query: string): boolean {
 }
 
 function hasName(item: Bun.XML.Node["children"][number], name: string): item is Bun.XML.Node {
-	return typeof item === "object" && "name" in item && item.name === name;
+	return typeof item === "object" && "name" in item && matchesName(item.name, name);
 }
 
 /** Direct children with this qualified name, in document order. */

@@ -330,6 +330,7 @@ describe("Chrome native host install", () => {
 					"Google/Chrome Dev",
 					"Google/Chrome Canary",
 					"Chromium",
+					"net.imput.helium",
 					"Microsoft Edge",
 					"Microsoft Edge Beta",
 					"Microsoft Edge Dev",

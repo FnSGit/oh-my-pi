@@ -174,13 +174,13 @@ export const mnemopiBackend: MemoryBackend = {
 	},
 
 	async buildDeveloperInstructions(_agentDir, _cwd, settings, session, taskDepth): Promise<string | undefined> {
-		return withLoopPhase("mnemopi.recall", () => {
+		return withLoopPhase("mnemopi.recall", async () => {
 			const state = getMnemopiSessionState(session);
 			const primary = state?.aliasOf ?? state;
 			const subagent = (taskDepth ?? 0) > 0 || state?.aliasOf !== undefined;
 			const parts = [renderMnemopiInstructions(settings, subagent)];
 			if (primary?.lastRecallSnippet) parts.push(primary.lastRecallSnippet);
-			const index = primary?.formatScopedIndex();
+			const index = await primary?.formatScopedIndex();
 			if (index) parts.push(index);
 			const rendered = parts.join("\n\n").trim();
 			if (!rendered) return undefined;

@@ -8,12 +8,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { mnemopiBackend } from "@oh-my-pi/pi-coding-agent/mnemopi/backend";
 import { loadMnemopiConfig } from "@oh-my-pi/pi-coding-agent/mnemopi/config";
-import {
-	loadMnemopi,
-	loadMnemopiCore,
-	MnemopiSessionState,
-	setMnemopiSessionState,
-} from "@oh-my-pi/pi-coding-agent/mnemopi/state";
+import { loadMnemopi, loadMnemopiCore } from "@oh-my-pi/pi-coding-agent/mnemopi/module";
+import { MnemopiSessionState, setMnemopiSessionState } from "@oh-my-pi/pi-coding-agent/mnemopi/state";
 import { TempDir } from "@oh-my-pi/pi-utils";
 
 await Promise.all([loadMnemopi(), loadMnemopiCore()]);
@@ -60,8 +56,8 @@ function startSession(overrides: Record<string, unknown> = {}): {
 	return { state, dir, settings };
 }
 
-function rememberPreference(state: MnemopiSessionState, content: string): void {
-	state.rememberScoped(
+async function rememberPreference(state: MnemopiSessionState, content: string): Promise<void> {
+	await state.rememberScoped(
 		content,
 		{
 			source: "test",
@@ -76,13 +72,13 @@ function rememberPreference(state: MnemopiSessionState, content: string): void {
 	);
 }
 
-function rememberGlobalFact(
+async function rememberGlobalFact(
 	state: MnemopiSessionState,
 	content: string,
 	veracity = "stated",
 	timestamp = "2026-11-02T00:00:00.000Z",
-): void {
-	state.rememberScoped(
+): Promise<void> {
+	await state.rememberScoped(
 		content,
 		{
 			source: "test",
@@ -97,8 +93,8 @@ function rememberGlobalFact(
 	);
 }
 
-function rememberProject(state: MnemopiSessionState, content: string): void {
-	state.rememberScoped(content, {
+async function rememberProject(state: MnemopiSessionState, content: string): Promise<void> {
+	await state.rememberScoped(content, {
 		source: "test",
 		importance: 0.75,
 		scope: "bank",
@@ -115,13 +111,13 @@ afterEach(async () => {
 });
 
 describe("mnemopi.indexInjection", () => {
-	it("renders preferences, knowledge, and project memories with id prefixes", () => {
+	it("renders preferences, knowledge, and project memories with id prefixes", async () => {
 		const { state } = startSession();
-		rememberPreference(state, "The user prefers concise Chinese answers");
-		rememberGlobalFact(state, "The deployment target is stable-cluster");
-		rememberProject(state, "This project builds with Maven");
+		await rememberPreference(state, "The user prefers concise Chinese answers");
+		await rememberGlobalFact(state, "The deployment target is stable-cluster");
+		await rememberProject(state, "This project builds with Maven");
 
-		const index = state.formatScopedIndex();
+		const index = await state.formatScopedIndex();
 		expect(index).toBeDefined();
 		expect(index).toContain("Long-term memory index");
 		expect(index).toContain("User preferences:");
@@ -135,8 +131,8 @@ describe("mnemopi.indexInjection", () => {
 
 	it("injects the index into the Mnemopi developer instructions", async () => {
 		const { state, dir, settings } = startSession();
-		rememberPreference(state, "The user prefers concise Chinese answers");
-		rememberProject(state, "This project builds with Maven");
+		await rememberPreference(state, "The user prefers concise Chinese answers");
+		await rememberProject(state, "This project builds with Maven");
 
 		const instructions = await mnemopiBackend.buildDeveloperInstructions(
 			dir.path(),
@@ -149,10 +145,10 @@ describe("mnemopi.indexInjection", () => {
 		expect(instructions).toContain("This project builds with Maven");
 	});
 
-	it("excludes automatic transcript episodes from the index", () => {
+	it("excludes automatic transcript episodes from the index", async () => {
 		const { state } = startSession();
-		rememberPreference(state, "Durable preference");
-		state.rememberScoped("[role: user] raw transcript", {
+		await rememberPreference(state, "Durable preference");
+		await state.rememberScoped("[role: user] raw transcript", {
 			source: "coding-agent-transcript",
 			importance: 0.99,
 			scope: "bank",
@@ -160,7 +156,7 @@ describe("mnemopi.indexInjection", () => {
 			veracity: "unknown",
 			memoryType: "episode",
 		});
-		state.rememberScoped("[role: user] episode without transcript source", {
+		await state.rememberScoped("[role: user] episode without transcript source", {
 			importance: 0.99,
 			scope: "bank",
 			trustTier: "IMPORTED",
@@ -168,42 +164,42 @@ describe("mnemopi.indexInjection", () => {
 			memoryType: "episode",
 		});
 
-		const index = state.formatScopedIndex();
+		const index = await state.formatScopedIndex();
 		expect(index).toContain("Durable preference");
 		expect(index).not.toContain("raw transcript");
 		expect(index).not.toContain("episode without transcript source");
 	});
 
-	it("hides a memory retired with memory_edit invalidate", () => {
+	it("hides a memory retired with memory_edit invalidate", async () => {
 		const { state } = startSession();
-		rememberPreference(state, "Retired preference");
-		const id = state.listScopedIndexEntries()[0]?.id;
+		await rememberPreference(state, "Retired preference");
+		const id = (await state.listScopedIndexEntries())[0]?.id;
 		expect(id).toBeDefined();
-		expect(state.formatScopedIndex()).toContain("Retired preference");
+		expect(await state.formatScopedIndex()).toContain("Retired preference");
 
-		expect(state.editScopedMemory("invalidate", id!).status).toBe("invalidated");
-		expect(state.formatScopedIndex() ?? "").not.toContain("Retired preference");
+		expect((await state.editScopedMemory("invalidate", id!)).status).toBe("invalidated");
+		expect((await state.formatScopedIndex()) ?? "").not.toContain("Retired preference");
 	});
 
-	it("marks a memory reviewed as false with the warning prefix", () => {
+	it("marks a memory reviewed as false with the warning prefix", async () => {
 		const { state } = startSession();
-		rememberGlobalFact(state, "The old endpoint is deprecated", "false");
-		const index = state.formatScopedIndex();
+		await rememberGlobalFact(state, "The old endpoint is deprecated", "false");
+		const index = await state.formatScopedIndex();
 		expect(index).toContain("- ⚠️ [knowledge] The old endpoint is deprecated");
 	});
 
-	it("honors per-section quotas and hides empty sections", () => {
+	it("honors per-section quotas and hides empty sections", async () => {
 		const { state } = startSession({
 			"mnemopi.indexInjectionPrefs": 0,
 			"mnemopi.indexInjectionKnowledge": 1,
 			"mnemopi.indexInjectionProject": 0,
 		});
-		rememberPreference(state, "Preference that must be hidden");
-		rememberGlobalFact(state, "First knowledge", "stated", "2026-11-01T00:00:00.000Z");
-		rememberGlobalFact(state, "Second knowledge");
-		rememberProject(state, "Project that must be hidden");
+		await rememberPreference(state, "Preference that must be hidden");
+		await rememberGlobalFact(state, "First knowledge", "stated", "2026-11-01T00:00:00.000Z");
+		await rememberGlobalFact(state, "Second knowledge");
+		await rememberProject(state, "Project that must be hidden");
 
-		const index = state.formatScopedIndex();
+		const index = await state.formatScopedIndex();
 		expect(index).toBeDefined();
 		expect(index).not.toContain("User preferences:");
 		expect(index).not.toContain("Preference that must be hidden");
@@ -214,14 +210,14 @@ describe("mnemopi.indexInjection", () => {
 		expect(index).not.toContain("Project that must be hidden");
 	});
 
-	it("returns undefined when the master switch is off", () => {
+	it("returns undefined when the master switch is off", async () => {
 		const { state } = startSession({ "mnemopi.indexInjection": false });
-		rememberPreference(state, "Hidden preference");
-		expect(state.formatScopedIndex()).toBeUndefined();
+		await rememberPreference(state, "Hidden preference");
+		expect(await state.formatScopedIndex()).toBeUndefined();
 	});
 
-	it("returns undefined when every bank is empty", () => {
+	it("returns undefined when every bank is empty", async () => {
 		const { state } = startSession();
-		expect(state.formatScopedIndex()).toBeUndefined();
+		expect(await state.formatScopedIndex()).toBeUndefined();
 	});
 });

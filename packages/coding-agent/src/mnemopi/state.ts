@@ -269,8 +269,8 @@ export interface MnemopiSessionStateApi {
 		target?: MnemopiBankTarget,
 	): Promise<string>;
 	getScopedStats(): Promise<MnemopiBankStats[]>;
-	listScopedIndexEntries(options?: { limit?: number }): MnemopiScopedIndexEntry[];
-	formatScopedIndex(): string | undefined;
+	listScopedIndexEntries(options?: { limit?: number }): Promise<MnemopiScopedIndexEntry[]>;
+	formatScopedIndex(): Promise<string | undefined>;
 	consolidate(options?: MnemopiConsolidateOptions): Promise<void>;
 }
 
@@ -403,34 +403,38 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 	 * Deduplicates rows and identical content repeated across the project and shared banks.
 	 * Index reads never touch embeddings; failures in one bank are logged and skipped.
 	 */
-	listScopedIndexEntries(options: { limit?: number } = {}): MnemopiScopedIndexEntry[] {
+	async listScopedIndexEntries(options: { limit?: number } = {}): Promise<MnemopiScopedIndexEntry[]> {
 		const parent = this.#remoteParent();
 		if (parent) return parent.listScopedIndexEntries(options);
 		const scoped = this.#local();
 		const globalBank = scoped.global?.bank ?? (this.config.scoping === "global" ? scoped.retain.bank : undefined);
 		const targets = dedupeScopedTargets([scoped.retain, ...scoped.recall, ...(scoped.global ? [scoped.global] : [])]);
 		const limit = Math.max(1, Math.min(1000, Math.trunc(options.limit ?? 200)));
+		const reads = await Promise.all(
+			targets.map(async target => {
+				try {
+					return { target, rows: await target.memory.listIndex({ limit }) };
+				} catch (error) {
+					logger.debug("Mnemopi: memory index read failed", {
+						bank: target.bank,
+						error: toError(error).message,
+					});
+					return undefined;
+				}
+			}),
+		);
 		const entries: MnemopiScopedIndexEntry[] = [];
 		const seenIds = new Set<string>();
 		const seenContent = new Set<string>();
-		for (const target of targets) {
-			let rows: MemoryIndexEntry[];
-			try {
-				rows = target.memory.listIndex({ limit });
-			} catch (error) {
-				logger.debug("Mnemopi: memory index read failed", {
-					bank: target.bank,
-					error: toError(error).message,
-				});
-				continue;
-			}
-			for (const row of rows) {
+		for (const read of reads) {
+			if (!read) continue;
+			for (const row of read.rows) {
 				const contentKey = `${row.memory_type === "preference" ? "preference" : "other"}:${row.content}`;
-				const idKey = `${target.bank}:${row.id}`;
+				const idKey = `${read.target.bank}:${row.id}`;
 				if (seenIds.has(idKey) || seenContent.has(contentKey)) continue;
 				seenIds.add(idKey);
 				seenContent.add(contentKey);
-				entries.push({ ...row, bank: target.bank, global: target.bank === globalBank });
+				entries.push({ ...row, bank: read.target.bank, global: read.target.bank === globalBank });
 			}
 		}
 		entries.sort(
@@ -447,7 +451,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 	 * Quotas keep the block bounded; `mnemopi.indexInjection` is the master switch.
 	 * Returns undefined when disabled or when every bank is empty.
 	 */
-	formatScopedIndex(): string | undefined {
+	async formatScopedIndex(): Promise<string | undefined> {
 		if (!this.config.indexInjection) return undefined;
 		const quotas = {
 			prefs: this.config.indexInjectionPrefs,
@@ -457,7 +461,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 		if (quotas.prefs + quotas.knowledge + quotas.project <= 0) return undefined;
 		let entries: MnemopiScopedIndexEntry[];
 		try {
-			entries = this.listScopedIndexEntries({
+			entries = await this.listScopedIndexEntries({
 				limit: Math.max(40, (quotas.prefs + quotas.knowledge + quotas.project) * 3),
 			});
 		} catch (error) {
