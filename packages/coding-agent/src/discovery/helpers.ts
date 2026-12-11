@@ -793,6 +793,7 @@ export async function loadStandaloneContextFiles(
 		excludeHome: boolean,
 		depthBase: string,
 		depthOffset: number,
+		exemptRoot: string,
 	): Promise<void> => {
 		let current = start;
 		while (true) {
@@ -808,11 +809,11 @@ export async function loadStandaloneContextFiles(
 					// at a priority tie, an empty first-registered file would shadow a
 					// non-empty sibling (e.g. an empty AGENTS.md shadowing CLAUDE.md).
 					if (content !== null && content !== "") {
-						const parent = path.dirname(candidate);
-						const baseName = parent.split(path.sep).pop() ?? "";
-
-						if (!baseName.startsWith(".")) {
-							const fileDir = path.dirname(candidate);
+						const fileDir = path.dirname(candidate);
+						const baseName = fileDir.split(path.sep).pop() ?? "";
+						// A dot-named owner directory is tool config, never project context —
+						// unless it is this chain's root, whose files the project itself owns.
+						if (!baseName.startsWith(".") || samePath(current, exemptRoot)) {
 							const calculatedDepth = depthOffset + calculateDepth(depthBase, fileDir, path.sep);
 
 							items.push({
@@ -840,7 +841,7 @@ export async function loadStandaloneContextFiles(
 	const scanToHome = repoRoot !== null && cwdIsUnderHome && repoIsUnderHome;
 	const boundary = scanToHome ? home : (repoRoot ?? (cwdIsUnderHome ? home : filesystemRoot));
 	const includeBoundary = repoRoot === null ? cwdIsUnderHome : !samePath(boundary, home) || repoIsHome;
-	await walk(cwd, boundary, includeBoundary, scanToHome, cwd, 0);
+	await walk(cwd, boundary, includeBoundary, scanToHome, cwd, 0, repoRoot ?? cwd);
 
 	const primaryRoot = resolveWorktreePrimaryRoot(repoRoot ?? cwd);
 	if (primaryRoot) {
@@ -849,7 +850,15 @@ export async function loadStandaloneContextFiles(
 		const primaryBoundary = primaryIsUnderHome ? home : primaryRoot;
 		const primaryIncludeBoundary = primaryIsHome || !samePath(primaryBoundary, home);
 		const offset = calculateDepth(cwd, boundary, path.sep) + (includeBoundary ? 1 : 0);
-		await walk(primaryRoot, primaryBoundary, primaryIncludeBoundary, primaryIsUnderHome, primaryRoot, offset);
+		await walk(
+			primaryRoot,
+			primaryBoundary,
+			primaryIncludeBoundary,
+			primaryIsUnderHome,
+			primaryRoot,
+			offset,
+			primaryRoot,
+		);
 	}
 
 	return { items, warnings };

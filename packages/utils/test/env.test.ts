@@ -28,11 +28,13 @@ afterEach(() => {
 describe("isWsl", () => {
 	it("detects WSL from the kernel release when interop env vars are absent", () => {
 		spyOn(os, "release").mockReturnValue("6.18.58.1-microsoft-standard-WSL2");
-		expect(isWsl("linux", {})).toBe(true);
+		expect(isWsl("linux")).toBe(true);
 	});
 
 	it("does not treat a generic Linux kernel as WSL", () => {
 		spyOn(os, "release").mockReturnValue("6.8.0-generic");
+		expect(isWsl("linux")).toBe(false);
+		// An explicit environment stays authoritative for that environment alone.
 		expect(isWsl("linux", {})).toBe(false);
 	});
 
