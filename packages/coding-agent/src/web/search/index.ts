@@ -80,10 +80,6 @@ export interface SearchQueryParams extends SearchToolParams {
 	model?: string;
 }
 
-/** Per-source excerpt cap for standard/quick searches; deep spends a larger budget. */
-const DEFAULT_SNIPPET_CHARS = 240;
-const DEEP_SNIPPET_CHARS = 1_200;
-
 /**
  * The search family a `web` chain entry belongs to, as the `provider` argument names it:
  * the engine id for `web/<engine>` (`hosted` for the session-model placeholder), else the
@@ -123,6 +119,10 @@ function searchError(message: string): {
 		details: { response: { provider: "none", sources: [] }, error: message },
 	};
 }
+
+/** Per-source excerpt cap for standard/quick searches; deep spends a larger budget. */
+const DEFAULT_SNIPPET_CHARS = 240;
+const DEEP_SNIPPET_CHARS = 1_200;
 
 /**
  * Format response for LLM consumption. `notes` lead the output (e.g.
@@ -359,6 +359,8 @@ interface SearchAttemptContext {
 	authStorage: AuthStorage;
 	modelRegistry: ModelRegistry;
 	sessionId?: string;
+	/** One-shot CLI catalog selector; a pinned request retries engines inside their rate-limit cooldown. */
+	selector?: string;
 	/** The session's active model; `--offline` restricts search to its provider. */
 	sessionModel?: Model<Api>;
 	signal?: AbortSignal;
@@ -565,7 +567,7 @@ async function searchSequential(
 		if (cfgOffline.get(context.settings) && !offlineEligible(candidate.model, context.sessionModel)) continue;
 		const engineKey = `${candidate.model.provider}/${candidate.model.id}`;
 		const cooldownEnds = rateLimitedUntil.get(engineKey);
-		if (cooldownEnds !== undefined && !context.params.model) {
+		if (cooldownEnds !== undefined && context.selector === undefined) {
 			if (cooldownEnds > Date.now()) {
 				stats.failures.push({
 					provider: candidateMeta,
@@ -602,7 +604,7 @@ async function searchSequential(
 			if (constrained.scopeMiss) {
 				const miss = {
 					provider,
-					error: new SearchProviderError(provider.id, `no results inside \`${context.scope!.label}\``, 204),
+					error: new SearchProviderError(provider.id, `no results inside \`${context.scope?.label}\``, 204),
 				};
 				stats.failures.push(miss);
 				stats.scopeMisses.push(miss);
@@ -655,7 +657,7 @@ async function searchDeep(
 		if (cfgOffline.get(context.settings) && !offlineEligible(candidate.model, context.sessionModel)) continue;
 		const engineKey = `${candidate.model.provider}/${candidate.model.id}`;
 		const cooldownEnds = rateLimitedUntil.get(engineKey);
-		if (cooldownEnds !== undefined && !context.params.model) {
+		if (cooldownEnds !== undefined && context.selector === undefined) {
 			if (cooldownEnds > Date.now()) {
 				stats.failures.push({
 					provider: { id: candidate.model.id, label: candidate.model.name },
@@ -743,7 +745,7 @@ async function searchDeep(
 		for (const entry of responses) {
 			const miss = {
 				provider: entry.provider,
-				error: new SearchProviderError(entry.provider.id, `no results inside \`${context.scope!.label}\``, 204),
+				error: new SearchProviderError(entry.provider.id, `no results inside \`${context.scope?.label}\``, 204),
 			};
 			stats.failures.push(miss);
 			stats.scopeMisses.push(miss);
@@ -848,6 +850,7 @@ async function executeSearch(
 		authStorage,
 		modelRegistry,
 		sessionId,
+		selector,
 		sessionModel: options.sessionModel,
 		signal,
 		timeoutMs,

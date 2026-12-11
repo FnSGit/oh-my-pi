@@ -81,8 +81,7 @@ export type MnemopiBankProtocol = {
 	embedQuery: RpcMethod<[query: string], number[] | null>;
 	formatContext: RpcMethod<[results: readonly RecallResult[], format: "bullet" | "json"], string>;
 	getStats: RpcMethod<[], MemoryFacadeStats>;
-	/** Live working/episodic rows for the compact prompt index; never touches embeddings. */
-	listIndex: RpcMethod<[options: MemoryIndexOptions], MemoryIndexEntry[]>;
+	listIndex: RpcMethod<[options?: MemoryIndexOptions], MemoryIndexEntry[]>;
 	retentionCursorRows: RpcMethod<[sessionId: string], MnemopiRetentionCursorRow[]>;
 	setBusyTimeout: RpcMethod<[timeoutMs: number], void>;
 	/** Consolidates this session's eligible working memory, or every session's with `allSessions`. */

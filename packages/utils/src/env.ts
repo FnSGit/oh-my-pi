@@ -43,13 +43,19 @@ export function isMacosMallocStackLoggingEnvName(name: string): boolean {
 /**
  * True when running inside a WSL (Windows Subsystem for Linux) distribution.
  *
- * WSL reports `linux` for `process.platform`. Prefer the interop variables,
- * but fall back to the kernel release for launches that stripped them.
+ * WSL reports `linux` for `process.platform`. Prefer the interop variables;
+ * a caller that brings no environment asks about this machine, so the kernel
+ * release covers launches that stripped them. An explicit environment stays
+ * authoritative for that environment alone, keeping callers that test a
+ * hypothetical platform hermetic.
  * Callers use this to translate Windows drive paths to their `/mnt/<drive>`
  * mounts and to route clipboard access through `powershell.exe`.
  */
-export function isWsl(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): boolean {
-	return platform === "linux" && (Boolean(env.WSL_DISTRO_NAME || env.WSL_INTEROP) || /microsoft/i.test(os.release()));
+export function isWsl(platform: NodeJS.Platform = process.platform, env?: NodeJS.ProcessEnv): boolean {
+	if (platform !== "linux") return false;
+	const markers = env === undefined || env === process.env;
+	const vars = env ?? process.env;
+	return Boolean(vars.WSL_DISTRO_NAME || vars.WSL_INTEROP) || (markers && /microsoft/i.test(os.release()));
 }
 
 export function filterProcessEnv(env: Record<string, string | undefined>): Record<string, string> {

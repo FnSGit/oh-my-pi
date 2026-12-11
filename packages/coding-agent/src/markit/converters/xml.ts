@@ -1,31 +1,30 @@
 import * as path from "node:path";
 import type { ZipPackage } from "@oh-my-pi/pi-utils/ar";
 
-/**
- * Element names may carry any namespace prefix (`<x:workbook>`, `<p:sld>`), while the converters look elements up by
- * local name; attributes keep theirs (`r:id`), so a relationship id stays distinguishable from a plain `id`.
- */
-function localName(qualified: string): string {
-	const colon = qualified.indexOf(":");
-	return colon > 0 ? qualified.slice(colon + 1) : qualified;
-}
-
 /** Read an XML package part using its declared encoding. Parse errors identify the offending member. */
 export async function readXmlPart(zip: ZipPackage, path: string, rootName: string): Promise<Bun.XML.Node | undefined> {
 	const bytes = await zip.readBytes(path);
 	if (!bytes) return undefined;
 	try {
 		const root = Bun.XML.parse(bytes, { compact: false });
-		return localName(root.name) === localName(rootName) ? root : undefined;
+		return matchesName(root.name, rootName) ? root : undefined;
 	} catch (error) {
 		if (error instanceof SyntaxError) throw new SyntaxError(`${path}: ${error.message}`, { cause: error });
 		throw error;
 	}
 }
 
+/**
+ * OOXML producers may bind the same namespace to any prefix (`<x:workbook>`), so element
+ * lookups fall back to local-name equality when the qualified names differ.
+ */
+function matchesName(name: string, query: string): boolean {
+	if (name === query) return true;
+	return name.slice(name.indexOf(":") + 1) === query.slice(query.indexOf(":") + 1);
+}
+
 function hasName(item: Bun.XML.Node["children"][number], name: string): item is Bun.XML.Node {
-	if (typeof item !== "object" || !("name" in item)) return false;
-	return item.name === name || localName(item.name) === localName(name);
+	return typeof item === "object" && "name" in item && matchesName(item.name, name);
 }
 
 /** Direct children with this qualified name (ignoring any prefix on either side), in document order. */

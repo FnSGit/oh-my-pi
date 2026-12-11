@@ -784,7 +784,6 @@ export async function loadStandaloneContextFiles(
 	const cwd = path.resolve(ctx.cwd);
 	const repoRoot = ctx.repoRoot ? path.resolve(ctx.repoRoot) : null;
 	const filesystemRoot = path.parse(cwd).root;
-	const projectRoot = repoRoot ?? cwd;
 	const seenPaths = new Set<string>();
 
 	const walk = async (
@@ -794,6 +793,7 @@ export async function loadStandaloneContextFiles(
 		excludeHome: boolean,
 		depthBase: string,
 		depthOffset: number,
+		exemptRoot: string,
 	): Promise<void> => {
 		let current = start;
 		while (true) {
@@ -811,11 +811,9 @@ export async function loadStandaloneContextFiles(
 					if (content !== null && content !== "") {
 						const fileDir = path.dirname(candidate);
 						const baseName = fileDir.split(path.sep).pop() ?? "";
-
-						// Dot directories are config dirs (`repo/.agents/`, `~/.codex/`) owned by other
-						// providers. The project root itself is exempt, so a repository cloned to
-						// `~/.dotfiles` still loads its own files.
-						if (!baseName.startsWith(".") || samePath(fileDir, projectRoot)) {
+						// A dot-named owner directory is tool config, never project context —
+						// unless it is this chain's root, whose files the project itself owns.
+						if (!baseName.startsWith(".") || samePath(current, exemptRoot)) {
 							const calculatedDepth = depthOffset + calculateDepth(depthBase, fileDir, path.sep);
 
 							items.push({
@@ -843,7 +841,7 @@ export async function loadStandaloneContextFiles(
 	const scanToHome = repoRoot !== null && cwdIsUnderHome && repoIsUnderHome;
 	const boundary = scanToHome ? home : (repoRoot ?? (cwdIsUnderHome ? home : filesystemRoot));
 	const includeBoundary = repoRoot === null ? cwdIsUnderHome : !samePath(boundary, home) || repoIsHome;
-	await walk(cwd, boundary, includeBoundary, scanToHome, cwd, 0);
+	await walk(cwd, boundary, includeBoundary, scanToHome, cwd, 0, repoRoot ?? cwd);
 
 	const primaryRoot = resolveWorktreePrimaryRoot(repoRoot ?? cwd);
 	if (primaryRoot) {
@@ -852,7 +850,15 @@ export async function loadStandaloneContextFiles(
 		const primaryBoundary = primaryIsUnderHome ? home : primaryRoot;
 		const primaryIncludeBoundary = primaryIsHome || !samePath(primaryBoundary, home);
 		const offset = calculateDepth(cwd, boundary, path.sep) + (includeBoundary ? 1 : 0);
-		await walk(primaryRoot, primaryBoundary, primaryIncludeBoundary, primaryIsUnderHome, primaryRoot, offset);
+		await walk(
+			primaryRoot,
+			primaryBoundary,
+			primaryIncludeBoundary,
+			primaryIsUnderHome,
+			primaryRoot,
+			offset,
+			primaryRoot,
+		);
 	}
 
 	return { items, warnings };

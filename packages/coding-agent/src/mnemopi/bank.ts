@@ -211,7 +211,6 @@ export class MnemopiBank {
 	getStats(): Promise<MemoryFacadeStats> {
 		return this.#run(bank => bank.getStats());
 	}
-
 	/** Live working/episodic rows for the compact prompt index; never touches embeddings. */
 	listIndex(options: MemoryIndexOptions = {}): Promise<MemoryIndexEntry[]> {
 		return this.#run(bank => bank.listIndex(options));

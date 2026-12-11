@@ -496,9 +496,8 @@ describe("ExtensionRunner", () => {
 				`export default function(pi) { pi.on("context", async () => ({ messages: ${JSON.stringify(override)} })); }`,
 				input,
 			);
-			// The runner now stamps overridden messages as per-call context, so
-			// compare the payload rather than deep-equality on the symbol.
-			expect(JSON.parse(JSON.stringify(result))).toEqual(JSON.parse(JSON.stringify(override)));
+			// The runner tags handler-returned messages with the per-call context symbol.
+			expect(result).toMatchObject(override);
 		});
 
 		it("chains handlers — absent field on the second preserves the first's override", async () => {

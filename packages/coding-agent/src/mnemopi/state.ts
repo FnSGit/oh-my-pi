@@ -38,7 +38,7 @@ import { type MnemopiBackendConfig, type MnemopiScoping, truncateApproxTokens } 
 import { requireMnemopi, requireMnemopiCore } from "./module";
 import { filterRelevantMemories } from "./relevance";
 import { cfgMnemopiAutoRetain, cfgMnemopiInjectionTokenLimit, cfgMnemopiRecallRelevance } from "./settings";
-import type { MnemopiStoredMemoryRow } from "./store-protocol";
+import type { MnemopiRetentionCursorRow, MnemopiStoredMemoryRow } from "./store-protocol";
 
 /** A rendered recall block and where each tracked memory's text starts in it. */
 interface RecallBlock {
@@ -158,12 +158,6 @@ export interface MnemopiScopedMemoryHit {
 
 type MnemopiRetentionMessage = { role: string; content: string };
 
-interface MnemopiRetentionCursorRow {
-	content: string;
-	sourceId: string | null;
-	retainedThroughUserTurn: number | null;
-}
-
 /** Collapse whitespace and bound one memory-index line without splitting a surrogate pair. */
 function clipIndexText(text: string, maxChars: number): string {
 	const one = text.replace(/\s+/g, " ").trim();
@@ -171,7 +165,6 @@ function clipIndexText(text: string, maxChars: number): string {
 	const sliced = one.slice(0, Math.max(0, maxChars - 1));
 	return /[\uD800-\uDBFF]$/.test(sliced) ? `${sliced.slice(0, -1)}…` : `${sliced}…`;
 }
-
 function countRetainedUserTurns(transcript: string): number {
 	let turns = 0;
 	for (const line of transcript.split(/\r?\n/)) {
@@ -417,27 +410,31 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 		const globalBank = scoped.global?.bank ?? (this.config.scoping === "global" ? scoped.retain.bank : undefined);
 		const targets = dedupeScopedTargets([scoped.retain, ...scoped.recall, ...(scoped.global ? [scoped.global] : [])]);
 		const limit = Math.max(1, Math.min(1000, Math.trunc(options.limit ?? 200)));
+		const reads = await Promise.all(
+			targets.map(async target => {
+				try {
+					return { target, rows: await target.memory.listIndex({ limit }) };
+				} catch (error) {
+					logger.debug("Mnemopi: memory index read failed", {
+						bank: target.bank,
+						error: toError(error).message,
+					});
+					return undefined;
+				}
+			}),
+		);
 		const entries: MnemopiScopedIndexEntry[] = [];
 		const seenIds = new Set<string>();
 		const seenContent = new Set<string>();
-		for (const target of targets) {
-			let rows: MemoryIndexEntry[];
-			try {
-				rows = await target.memory.listIndex({ limit });
-			} catch (error) {
-				logger.debug("Mnemopi: memory index read failed", {
-					bank: target.bank,
-					error: toError(error).message,
-				});
-				continue;
-			}
-			for (const row of rows) {
+		for (const read of reads) {
+			if (!read) continue;
+			for (const row of read.rows) {
 				const contentKey = `${row.memory_type === "preference" ? "preference" : "other"}:${row.content}`;
-				const idKey = `${target.bank}:${row.id}`;
+				const idKey = `${read.target.bank}:${row.id}`;
 				if (seenIds.has(idKey) || seenContent.has(contentKey)) continue;
 				seenIds.add(idKey);
 				seenContent.add(contentKey);
-				entries.push({ ...row, bank: target.bank, global: target.bank === globalBank });
+				entries.push({ ...row, bank: read.target.bank, global: read.target.bank === globalBank });
 			}
 		}
 		entries.sort(
@@ -630,7 +627,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 	}
 
 	collectScopedRecallResults(query: string, channel: MnemopiRecallChannel = "other"): Promise<RecallResult[]> {
-		return this.#collectRecall(query, undefined, channel);
+		return this.#collectRecall(query, channel);
 	}
 
 	/**
@@ -640,8 +637,8 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 	 */
 	async #collectRecall(
 		query: string,
+		channel: MnemopiRecallChannel,
 		embedDeadline?: AbortSignal,
-		channel: MnemopiRecallChannel = "other",
 	): Promise<RecallResult[]> {
 		const parent = this.#remoteParent();
 		if (parent) return await parent.collectScopedRecallResults(query, channel);
@@ -771,8 +768,8 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 		const deadline = AbortSignal.timeout(this.#automaticRecallTimeoutMs);
 		const recalled = await this.#collectRecall(
 			query,
-			signal ? AbortSignal.any([signal, deadline]) : deadline,
 			channel,
+			signal ? AbortSignal.any([signal, deadline]) : deadline,
 		);
 		if (signal?.aborted) return undefined;
 		const results: RecallCandidate[] | undefined = this.#relevanceFilterActive()

@@ -110,8 +110,6 @@ const BROWSERS: readonly BrowserDefinition[] = [
 		name: "Microsoft Edge",
 		darwin: "Microsoft Edge",
 		linux: "microsoft-edge",
-		// Edge's deb and rpm packages install `microsoft-edge-stable`.
-		linuxCommands: ["microsoft-edge-stable", "microsoft-edge"],
 		win: "Microsoft/Edge",
 		winExe: "msedge.exe",
 		linuxExe: "msedge",
