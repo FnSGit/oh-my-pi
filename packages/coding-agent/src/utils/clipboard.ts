@@ -7,7 +7,7 @@ import {
 import { OMP_RICHTEXT_MIME } from "../atoms/clipboard";
 import { isSsh } from "@oh-my-pi/pi-tui/driver/mux/detect";
 import { activeTerminalDriver, writeTerminalSequence } from "@oh-my-pi/pi-tui/driver/session";
-import { isWsl } from "@oh-my-pi/pi-utils";
+import { isWsl, isWslKernel } from "@oh-my-pi/pi-utils";
 import * as logger from "@oh-my-pi/pi-utils/logger";
 import { SUPPORTED_IMAGE_MIME_TYPES } from "@oh-my-pi/pi-utils/mime";
 import MAC_FILE_URL_SCRIPT from "./mac-file-urls.applescript" with { type: "text" };
@@ -377,7 +377,7 @@ export async function readImageFromClipboard(): Promise<ClipboardImage | null> {
 		return null;
 	}
 
-	if (isWsl()) {
+	if (isWsl() || isWslKernel()) {
 		const image = await readImageViaPowerShell();
 		if (image) return image;
 		// Fall through: arboard may still succeed on a future WSLg release —
@@ -447,7 +447,7 @@ export async function readTextFromClipboard(): Promise<string> {
 		if (process.env.TERMUX_VERSION) {
 			return await spawnCapture(["termux-clipboard-get"]);
 		}
-		if (isWsl()) {
+		if (isWsl() || isWslKernel()) {
 			const text = await readTextViaPowerShell();
 			if (text !== null) return text;
 			// Bridge failed — fall through to the wl-paste/xclip paths below.

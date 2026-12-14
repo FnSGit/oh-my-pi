@@ -1,12 +1,12 @@
 import * as fs from "node:fs";
-import { isWsl } from "@oh-my-pi/pi-utils";
+import { isWsl, isWslKernel } from "@oh-my-pi/pi-utils";
 
 let wslNetworkingMode: string | undefined;
 let retryAfter = 0;
 
 /** Report the running distro's mode, or "unknown" when it cannot be determined. */
 export function getWslNetworkingMode(): string | undefined {
-	if (!isWsl()) return undefined;
+	if (!isWsl() && !isWslKernel()) return undefined;
 	if (wslNetworkingMode !== undefined) return wslNetworkingMode;
 	if (performance.now() < retryAfter) return "unknown";
 

@@ -10,6 +10,7 @@ import {
 	filterProcessEnv,
 	getDbBusyTimeoutMs,
 	isWsl,
+	isWslKernel,
 	parseEnvFile,
 	setInteractiveHost,
 	stripGitRepoLocationEnv,
@@ -26,22 +27,25 @@ afterEach(() => {
 });
 
 describe("isWsl", () => {
+	it("reads only the interop markers, so a launch can simulate a non-WSL host", () => {
+		expect(isWsl("linux", {})).toBe(false);
+		expect(isWsl("linux", { WSL_DISTRO_NAME: "Ubuntu" })).toBe(true);
+		expect(isWsl("linux", { WSL_INTEROP: "/run/WSL/1_interop" })).toBe(true);
+		expect(isWsl("darwin", { WSL_DISTRO_NAME: "Ubuntu" })).toBe(false);
+	});
+});
+
+describe("isWslKernel", () => {
 	it("detects WSL from the kernel release when interop env vars are absent", () => {
 		spyOn(os, "release").mockReturnValue("6.18.58.1-microsoft-standard-WSL2");
-		expect(isWsl("linux")).toBe(true);
+		expect(isWslKernel("linux")).toBe(true);
 	});
 
-	it("does not treat a generic Linux kernel as WSL", () => {
+	it("does not treat a generic Linux kernel as WSL, and keeps the platform guard", () => {
 		spyOn(os, "release").mockReturnValue("6.8.0-generic");
-		expect(isWsl("linux")).toBe(false);
-		// An explicit environment stays authoritative for that environment alone.
-		expect(isWsl("linux", {})).toBe(false);
-	});
-
-	it("keeps interop env markers and the non-Linux platform guard", () => {
-		spyOn(os, "release").mockReturnValue("6.8.0-generic");
-		expect(isWsl("linux", { WSL_DISTRO_NAME: "Ubuntu" })).toBe(true);
-		expect(isWsl("darwin", { WSL_DISTRO_NAME: "Ubuntu" })).toBe(false);
+		expect(isWslKernel("linux")).toBe(false);
+		spyOn(os, "release").mockReturnValue("6.18.58.1-microsoft-standard-WSL2");
+		expect(isWslKernel("darwin")).toBe(false);
 	});
 });
 

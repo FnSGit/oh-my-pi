@@ -43,19 +43,23 @@ export function isMacosMallocStackLoggingEnvName(name: string): boolean {
 /**
  * True when running inside a WSL (Windows Subsystem for Linux) distribution.
  *
- * WSL reports `linux` for `process.platform`. Prefer the interop variables;
- * a caller that brings no environment asks about this machine, so the kernel
- * release covers launches that stripped them. An explicit environment stays
- * authoritative for that environment alone, keeping callers that test a
- * hypothetical platform hermetic.
+ * WSL reports `linux` for `process.platform`, so the only reliable signal is
+ * the `WSL_DISTRO_NAME`/`WSL_INTEROP` variables the interop layer injects.
  * Callers use this to translate Windows drive paths to their `/mnt/<drive>`
  * mounts and to route clipboard access through `powershell.exe`.
  */
-export function isWsl(platform: NodeJS.Platform = process.platform, env?: NodeJS.ProcessEnv): boolean {
-	if (platform !== "linux") return false;
-	const markers = env === undefined || env === process.env;
-	const vars = env ?? process.env;
-	return Boolean(vars.WSL_DISTRO_NAME || vars.WSL_INTEROP) || (markers && /microsoft/i.test(os.release()));
+export function isWsl(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): boolean {
+	return platform === "linux" && Boolean(env.WSL_DISTRO_NAME || env.WSL_INTEROP);
+}
+
+/**
+ * True when the kernel is Microsoft's WSL kernel. A shell normally also carries
+ * the interop variables {@link isWsl} reads, but a launch that stripped the
+ * environment (a relay host, a detached daemon) leaves only this signal, so
+ * Windows interop callers check both.
+ */
+export function isWslKernel(platform: NodeJS.Platform = process.platform): boolean {
+	return platform === "linux" && /microsoft/i.test(os.release());
 }
 
 export function filterProcessEnv(env: Record<string, string | undefined>): Record<string, string> {
