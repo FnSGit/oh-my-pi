@@ -163,7 +163,7 @@ export const mnemopiBackend: MemoryBackend = {
 			// auto-recall is off or finds nothing.
 			if (config.indexInjection) {
 				try {
-					await session.refreshBaseSystemPrompt();
+					await session.proposeHeadRefresh();
 				} catch (error) {
 					logger.debug("Mnemopi: prompt refresh after start failed", { error: String(error) });
 				}
