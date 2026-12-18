@@ -15,7 +15,7 @@
  * cascade thinking axes drive the ladder/mode/wire facts, and identity-generic
  * fallbacks cover unmatched targets.
  */
-import { Effort, THINKING_EFFORTS } from "../effort";
+import { Effort, STANDARD_EFFORTS, THINKING_EFFORTS } from "../effort";
 import { classifyEndpointHosts, hasLocalLoopbackBaseUrl, type KnownHost, modelMatchesHost } from "../hosts";
 import {
 	type Api,
@@ -28,6 +28,7 @@ import {
 	type ResolvedBedrockCompat,
 	type ResolvedDevinCompat,
 	type ResolvedGoogleCompat,
+	type ResolvedGoogleInteractionsCompat,
 	type ResolvedOllamaCompat,
 	type ResolvedOpenAICompat,
 	type ResolvedOpenAIResponsesCompat,
@@ -618,13 +619,12 @@ function detectOpenAICompat(
 					: undefined,
 		streamFirstEventTimeoutMs: d.isLocalServingBackend ? 0 : undefined,
 		streamIdleTimeoutMs,
-		stripDeepseekSpecialTokens: false,
 		neutralizeDeepseekSpecialTokens: false,
 		// Present as a key so models.yml `compat` can set it; unset unless a rule assigns it.
 		stripThinkingHistory: undefined,
 		// URL-derived like the Responses field; unset off the official OpenAI API.
 		officialEndpoint: endpoint.official || undefined,
-		streamMarkupHealingPattern: detectStreamMarkupHealing(spec.provider, facts, endpoint),
+		streamMarkupHealingPattern: detectStreamMarkupHealing(endpoint),
 		reasoningDeltasMayBeCumulative: false,
 		emptyLengthFinishIsContextError: false,
 		usesOpenAIToolCallIdLimit: false,
@@ -646,26 +646,13 @@ function detectOpenAICompat(
 }
 
 /**
- * Default leaked-markup healer. Kimi/DeepSeek dedicated grammars are keyed on
- * identity class; official OpenAI heals nothing; everything else defaults to
- * the generic `thinking` healer. DSML is DeepSeek's own tool-call grammar, so
- * every host serving a DeepSeek model gets it — gateways, local backends, and
- * custom providers alike.
+ * Default leaked-markup healer: official OpenAI heals nothing; everything else
+ * heals reasoning only. A tool-call grammar (`dsml`, `kimi`) turns text into
+ * calls, so only a `stream-markup-healing-pattern` rule naming a host without
+ * working tool calls assigns one.
  */
-function detectStreamMarkupHealing(
-	provider: string,
-	facts: IdentityFacts,
-	endpoint: OpenAIEndpoint,
-): ResolvedOpenAISharedCompat["streamMarkupHealingPattern"] {
-	// The dedicated Kimi grammar targets the K2 chat template; K3 and unranked
-	// Kimi ids keep the generic healer, matching the census. The Kimi Code
-	// providers own the pattern in their provider rules instead
-	// (`stream-markup-healing-pattern "kimi"` in rules/providers/kimi-code*.kdl).
-	const isKimiK2 = facts.is("kimi") && facts.identity.family?.startsWith("k2") === true;
-	if (provider === "moonshot" || isKimiK2) return "kimi";
-	if (facts.is("deepseek")) return "dsml";
-	if (endpoint.official) return undefined;
-	return "thinking";
+function detectStreamMarkupHealing(endpoint: OpenAIEndpoint): ResolvedOpenAISharedCompat["streamMarkupHealingPattern"] {
+	return endpoint.official ? undefined : "thinking";
 }
 
 function fixupOpenAICompat(
@@ -787,12 +774,14 @@ function resolveOpenAIResponsesPolicy(
 		// resolved at runtime; an explicit non-Azure baseUrl is a proxy, like Codex.
 		supportsImageDetailOriginal:
 			isOpenAIUrl || endpoint.hosts.url.azureOpenAI || (isAzure && !baseUrl) || endpoint.hosts.url.openaiCodex,
+		supportsVideoRead: undefined,
 		supportsReasoningSummary: !isXaiHost,
 		statefulResponses: undefined,
 		supportsAllTurnsReasoningContext: false,
 		supportsConfigurationUpdate: false,
 		supportsSteering: false,
 		uncachedInstructions: false,
+		supportsAdditionalTools: false,
 		requiresReasoningOffJuiceInstruction: false,
 		stripImageInput: false,
 		reasoningEffortMap: {},
@@ -849,8 +838,7 @@ function resolveOpenAIResponsesPolicy(
 		rejectRootObjectUnion: false,
 		retryWithoutStrictOnGrammarError: false,
 		cacheControlFormat: isOpenRouter && isAnthropicModel ? "anthropic" : undefined,
-		stripDeepseekSpecialTokens: false,
-		streamMarkupHealingPattern: detectStreamMarkupHealing(provider, facts, endpoint),
+		streamMarkupHealingPattern: detectStreamMarkupHealing(endpoint),
 		reasoningDeltasMayBeCumulative: false,
 		emptyLengthFinishIsContextError: false,
 		usesOpenAIToolCallIdLimit: false,
@@ -906,6 +894,7 @@ function pickResponsesOnly(compat: ResolvedOpenAIResponsesCompat): ResponsesOnly
 		supportsLongPromptCacheRetention: compat.supportsLongPromptCacheRetention,
 		strictResponsesPairing: compat.strictResponsesPairing,
 		supportsImageDetailOriginal: compat.supportsImageDetailOriginal,
+		supportsVideoRead: compat.supportsVideoRead,
 		supportsObfuscationOptOut: compat.supportsObfuscationOptOut,
 		storeResponses: compat.storeResponses,
 		toolNamePrefix: compat.toolNamePrefix,
@@ -915,6 +904,7 @@ function pickResponsesOnly(compat: ResolvedOpenAIResponsesCompat): ResponsesOnly
 		supportsConfigurationUpdate: compat.supportsConfigurationUpdate,
 		supportsSteering: compat.supportsSteering,
 		uncachedInstructions: compat.uncachedInstructions,
+		supportsAdditionalTools: compat.supportsAdditionalTools,
 		officialEndpoint: compat.officialEndpoint,
 		harmonyLeakMitigation: compat.harmonyLeakMitigation,
 		cacheControlFormat: compat.cacheControlFormat,
@@ -1020,8 +1010,23 @@ function resolveBedrockPolicy(spec: ModelSpec<"bedrock-converse-stream">, axes: 
 }
 
 function resolveOllamaPolicy(spec: ModelSpec<"ollama-chat">, axes: ResolvedAxes): ResolvedOllamaCompat {
-	const compat: ResolvedOllamaCompat = { stripThinkingHistory: false, supportsSamplingParams: undefined };
+	const compat: ResolvedOllamaCompat = {
+		stripThinkingHistory: false,
+		supportsSamplingParams: undefined,
+		// Reasoning only; a tool-call grammar is a rule's to assign (see `detectStreamMarkupHealing`).
+		streamMarkupHealingPattern: "thinking",
+	};
 	applyWireAxes(compat, axes.wire, "ollama-chat");
+	applyCompatOverrides(compat, spec.compat);
+	return compat;
+}
+
+function resolveGoogleInteractionsPolicy(
+	spec: ModelSpec<"google-interactions">,
+	axes: ResolvedAxes,
+): ResolvedGoogleInteractionsCompat {
+	const compat: ResolvedGoogleInteractionsCompat = { streamFunctionCallArguments: false };
+	applyWireAxes(compat, axes.wire, "google-interactions");
 	applyCompatOverrides(compat, spec.compat);
 	return compat;
 }
@@ -1055,6 +1060,7 @@ function resolveGooglePolicy(
 		maxImagePayloadBytes: undefined,
 		// Unset keeps the bundled catalog rows byte-identical; the key must exist for `compat` overrides to apply.
 		base64SkipThoughtSignature: undefined,
+		streamFunctionCallArguments: undefined,
 		supportsSamplingParams: undefined,
 		samplingParameters: undefined,
 	};
@@ -1257,13 +1263,14 @@ function resolveThinkingPolicy<TApi extends Api>(
 		if ((spec.kind ?? "chat") !== "chat" || (!supportedApi && rule.unverified !== true)) return undefined;
 		return markThinkingDialect(spec, axes, {
 			mode: rule.mode ?? defaultThinkingMode(spec, facts),
-			efforts: THINKING_EFFORTS,
+			efforts: STANDARD_EFFORTS,
 			unverified: true,
 		});
 	}
 	if (omitsWireReasoningEffort(spec.api, compat)) return undefined;
 	if (explicitThinking !== undefined) {
-		return markThinkingDialect(spec, axes, fillExplicitThinking(spec, facts, compat, explicitThinking, rule));
+		const filled = fillExplicitThinking(spec, facts, compat, explicitThinking, rule);
+		return resolvePersistentThinking(spec, rule, markThinkingDialect(spec, axes, filled));
 	}
 	if (compat !== undefined && "trustExplicitThinkingOnly" in compat && compat.trustExplicitThinkingOnly === true) {
 		return undefined;
@@ -1287,7 +1294,36 @@ function resolveThinkingPolicy<TApi extends Api>(
 		rule.requiresEffort ?? (impliesMandatoryReasoning(facts, spec.id) || isQwenTemplateReasoningEffortCompat(compat));
 	if (requiresEffort) config.requiresEffort = true;
 	if (rule.suppressWhenOff) config.suppressWhenOff = true;
-	return markThinkingDialect(spec, axes, config);
+	return resolvePersistentThinking(spec, rule, markThinkingDialect(spec, axes, config));
+}
+
+/**
+ * Codex lists may add or withdraw persistent without changing the generation's
+ * ordinary depths. Never carry the opt-in mode across a copied model reference
+ * to a transport without a matching wire contract.
+ */
+function resolvePersistentThinking(
+	spec: ModelSpec<Api>,
+	rule: RuleThinking,
+	thinking: ThinkingConfig,
+): ThinkingConfig | undefined {
+	const offered = thinking.efforts.includes(Effort.Persistent);
+	if (!offered && !spec.supportsPersistentThinking) return thinking;
+	const wire = spec.api === "openai-codex-responses" ? rule.effortMap?.[Effort.Persistent] : undefined;
+	if (wire !== undefined && spec.supportsPersistentThinking !== false) {
+		if (offered && thinking.effortMap?.[Effort.Persistent] === wire) return thinking;
+		return {
+			...thinking,
+			efforts: offered ? thinking.efforts : [...thinking.efforts, Effort.Persistent],
+			effortMap: { ...thinking.effortMap, [Effort.Persistent]: wire },
+		};
+	}
+	if (!offered) return thinking;
+	const efforts = thinking.efforts.filter(effort => effort !== Effort.Persistent);
+	if (efforts.length === 0) return undefined;
+	const { effortMap, ...rest } = thinking;
+	const ordinary = effortMap && filterEffortMap(effortMap, STANDARD_EFFORTS);
+	return { ...rest, efforts, ...(ordinary && { effortMap: ordinary }) };
 }
 
 /**
@@ -1356,7 +1392,7 @@ function effortAliases(
 	efforts: readonly Effort[],
 ): Partial<Record<Effort, string>> | undefined {
 	let aliases: Partial<Record<Effort, string>> | undefined;
-	for (const effort of THINKING_EFFORTS) {
+	for (const effort of STANDARD_EFFORTS) {
 		const target = effortValue(map[effort]);
 		if (efforts.includes(effort) || target === undefined || !efforts.includes(target)) continue;
 		aliases ??= {};
@@ -1540,6 +1576,8 @@ export function resolveModelPolicy(input: ModelSpec<Api>, route?: ResolveRoute):
 		compat = resolveDevinPolicy(spec, axes);
 	} else if (specUsesApi(spec, "google-generative-ai") || specUsesApi(spec, "google-vertex")) {
 		compat = resolveGooglePolicy(spec, axes);
+	} else if (specUsesApi(spec, "google-interactions")) {
+		compat = resolveGoogleInteractionsPolicy(spec, axes);
 	} else {
 		compat = undefined;
 	}
